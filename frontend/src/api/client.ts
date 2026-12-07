@@ -1,0 +1,83 @@
+import type {
+  AnalyticsSummary,
+  AutomationRun,
+  Bill,
+  HealthStatus,
+  PortalInfo,
+  UploadExtractResponse,
+} from "../types/bill";
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(text || `HTTP ${res.status}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  getHealth: () => request<HealthStatus>("/api/health"),
+
+  listBills: (params: {
+    year?: number | null;
+    month?: number | null;
+    category?: string;
+    status?: string;
+    search?: string;
+  }) => {
+    const sp = new URLSearchParams();
+    if (params.year) sp.set("year", String(params.year));
+    if (params.month) sp.set("month", String(params.month));
+    if (params.category && params.category !== "All") sp.set("category", params.category);
+    if (params.status && params.status !== "All") sp.set("status", params.status);
+    if (params.search && params.search.trim()) sp.set("search", params.search.trim());
+    const qs = sp.toString();
+    return request<Bill[]>(`/api/bills${qs ? `?${qs}` : ""}`);
+  },
+
+  uploadAndExtract: async (file: File): Promise<UploadExtractResponse> => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<UploadExtractResponse>("/api/bills/upload-extract", {
+      method: "POST",
+      body: fd,
+    });
+  },
+
+  createBill: (payload: Record<string, unknown>) =>
+    request<Bill>("/api/bills", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  updateBill: (id: number, payload: Record<string, unknown>) =>
+    request<Bill>(`/api/bills/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  deleteBill: (id: number) =>
+    request<{ deleted: boolean; id: number }>(`/api/bills/${id}`, {
+      method: "DELETE",
+    }),
+
+  getAnalytics: (year?: number | null, month?: number | null) => {
+    const sp = new URLSearchParams();
+    if (year) sp.set("year", String(year));
+    if (month) sp.set("month", String(month));
+    const qs = sp.toString();
+    return request<AnalyticsSummary>(`/api/analytics/summary${qs ? `?${qs}` : ""}`);
+  },
+
+  getPortals: () => request<{ portals: PortalInfo[] }>("/api/automation/portals"),
+
+  getAutomationRuns: () => request<AutomationRun[]>("/api/automation/runs"),
+
+  runPortal: (portalId: string) =>
+    request<AutomationRun>(`/api/automation/run/${portalId}`, {
+      method: "POST",
+    }),
+};

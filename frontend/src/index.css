@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+/* Modern Web Guidance: Responsive Sticky Table & Native Modal Dialog */
+.sheet-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: calc(100vh - 285px);
+  min-block-size: 360px;
+  container-type: inline-size;
+}
+
+.sheet-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+}
+
+.sheet-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 10;
+}
+
+.sheet-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 5;
+}
+
+/* Native <dialog> scroll containment */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  max-width: min(1040px, 95vw);
+  max-height: 92vh;
+  width: 100%;
+}
+
+dialog::backdrop {
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(3px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}

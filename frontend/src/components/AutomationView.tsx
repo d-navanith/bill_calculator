@@ -1,0 +1,118 @@
+import { useEffect, useState } from "react";
+import { Bot, CheckCircle2, Clock, Loader2, Play, XCircle } from "lucide-react";
+import { api } from "../api/client";
+import { formatSLST, type AutomationRun, type PortalInfo } from "../types/bill";
+
+interface AutomationViewProps {
+  onBillsUpdated: () => Promise<void>;
+}
+
+export function AutomationView({ onBillsUpdated }: AutomationViewProps) {
+  const [portals, setPortals] = useState<PortalInfo[]>([]);
+  const [runs, setRuns] = useState<AutomationRun[]>([]);
+  const [runningId, setRunningId] = useState<string | null>(null);
+
+  const loadData = async () => {
+    const [pRes, rRes] = await Promise.all([api.getPortals(), api.getAutomationRuns()]);
+    setPortals(pRes.portals);
+    setRuns(rRes);
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const handleRun = async (portalId: string) => {
+    setRunningId(portalId);
+    try {
+      await api.runPortal(portalId);
+      await Promise.all([loadData(), onBillsUpdated()]);
+    } finally {
+      setRunningId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white border border-slate-300 rounded-lg overflow-hidden">
+        <div className="bg-[#0f2544] text-white px-4 py-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
+          <Bot className="w-4 h-4 text-emerald-400" />
+          Python Playwright Bill Automation Portals
+        </div>
+        <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+          {portals.map((p) => (
+            <div
+              key={p.portal_id}
+              className="border border-slate-200 rounded-lg p-4 flex items-center justify-between gap-3 bg-slate-50"
+            >
+              <div>
+                <div className="text-sm font-bold text-slate-900">{p.display_name}</div>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  ID: <code className="bg-slate-200 px-1 rounded">{p.portal_id}</code> ·{" "}
+                  {p.status === "ready" ? (
+                    <span className="text-emerald-700 font-semibold">Ready to run</span>
+                  ) : (
+                    <span className="text-amber-700 font-semibold">Template (needs portal login)</span>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={runningId !== null}
+                onClick={() => handleRun(p.portal_id)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold bg-[#0f2544] hover:bg-slate-800 text-white disabled:opacity-50 cursor-pointer shrink-0"
+              >
+                {runningId === p.portal_id ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Running...
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3.5 h-3.5" /> Run Playwright
+                  </>
+                )}
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Automation Run Logs */}
+      <div className="bg-white border border-slate-300 rounded-lg overflow-hidden">
+        <div className="bg-slate-100 border-b border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 uppercase">
+          Recent Playwright Automation Runs
+        </div>
+        <div className="divide-y divide-slate-200">
+          {runs.length === 0 ? (
+            <div className="p-6 text-center text-xs text-slate-500">
+              No automation runs yet. Click <strong>Run Playwright</strong> on the demo CEB portal above to test end-to-end automated bill capture.
+            </div>
+          ) : (
+            runs.map((r) => (
+              <div key={r.id} className="px-4 py-3 flex items-center justify-between gap-4 text-xs">
+                <div className="flex items-center gap-2.5">
+                  {r.status === "completed" ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : r.status === "failed" ? (
+                    <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  ) : (
+                    <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                  )}
+                  <div>
+                    <div className="font-semibold text-slate-900">
+                      {r.portal_name} · <span className="uppercase">{r.status}</span> ({r.bills_fetched} bill fetched)
+                    </div>
+                    <div className="text-slate-600">{r.message}</div>
+                  </div>
+                </div>
+                <div className="text-[11px] font-mono text-slate-500 whitespace-nowrap">
+                  {formatSLST(r.started_at)}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
