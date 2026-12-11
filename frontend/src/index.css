@@ -1,11 +1,92 @@
 @import "tailwindcss";
 
+:root {
+  color-scheme: light dark;
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+
+  /* Semantic System Theme Tokens (adapts automatically to OS & manual toggle) */
+  --bg-app: light-dark(#f1f5f9, #0b1120);
+  --bg-surface: light-dark(#ffffff, #111827);
+  --bg-subtle: light-dark(#f8fafc, #1e293b);
+  --bg-kpi: light-dark(#e8f0f9, #172554);
+  --bg-header: light-dark(#0f2544, #0a192f);
+  --bg-row-hover: light-dark(#f0f9ff, #1e293b);
+  --bg-tab-bar: light-dark(#e2e8f0, #0f172a);
+  --bg-input: light-dark(#ffffff, #0f172a);
+  --border-color: light-dark(#cbd5e1, #334155);
+  --border-subtle: light-dark(#e2e8f0, #1f2937);
+  --text-primary: light-dark(#0f172a, #f1f5f9);
+  --text-secondary: light-dark(#334155, #cbd5e1);
+  --text-muted: light-dark(#64748b, #94a3b8);
+  --accent-brand: light-dark(#0f2544, #38bdf8);
+
+  --scrollbar-track: light-dark(#e2e8f0, #0f172a);
+  --scrollbar-thumb: light-dark(#94a3b8, #475569);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  accent-color: light-dark(#0f2544, #38bdf8);
+}
+
+body {
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+}
+
+/* Theme utility helpers */
+.surface-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+}
+
+.surface-subtle {
+  background-color: var(--bg-subtle);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+.kpi-strip {
+  background-color: var(--bg-kpi);
+  border-color: var(--border-color);
+}
+
+.theme-input {
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+}
+
+.theme-border {
+  border-color: var(--border-color);
+}
+
+.theme-divider {
+  border-color: var(--border-subtle);
+}
+
+.text-primary-theme {
+  color: var(--text-primary);
+}
+
+.text-secondary-theme {
+  color: var(--text-secondary);
+}
+
+.text-muted-theme {
+  color: var(--text-muted);
+}
+
 /* Modern Web Guidance: Responsive Sticky Table & Native Modal Dialog */
 .sheet-wrapper {
   overflow: auto;
   max-inline-size: 100%;
-  max-block-size: calc(100vh - 285px);
-  min-block-size: 360px;
+  max-block-size: calc(100vh - 330px);
+  min-block-size: 340px;
   container-type: inline-size;
 }
 
@@ -25,6 +106,12 @@
   position: sticky;
   inset-inline-start: 0;
   z-index: 5;
+  background-color: var(--bg-subtle);
+}
+
+.sheet-table tbody tr:hover td,
+.sheet-table tbody tr:hover th {
+  background-color: var(--bg-row-hover);
 }
 
 /* Native <dialog> scroll containment */
@@ -40,7 +127,7 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background: rgba(15, 23, 42, 0.62);
+  background: rgba(2, 6, 23, 0.68);
   backdrop-filter: blur(3px);
   overflow: hidden;
   overscroll-behavior: contain;

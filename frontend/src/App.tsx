@@ -3,15 +3,18 @@ import { BarChart3, Bot, Database, HardDrive, Sparkles, Table2 } from "lucide-re
 import { api } from "./api/client";
 import { AnalyticsView } from "./components/AnalyticsView";
 import { AutomationView } from "./components/AutomationView";
+import { CategoryManagerModal } from "./components/CategoryManagerModal";
+import { ThemeToggle } from "./components/ThemeToggle";
 import { UploadModal } from "./components/UploadModal";
 import { WebSheet } from "./components/WebSheet";
-import type { AnalyticsSummary, Bill, HealthStatus } from "./types/bill";
+import type { AnalyticsSummary, Bill, CategoryItem, HealthStatus } from "./types/bill";
 
 type TabKey = "sheet" | "analytics" | "automation";
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>("sheet");
   const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [bills, setBills] = useState<Bill[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -22,6 +25,16 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+
+  const refreshCategories = useCallback(async () => {
+    try {
+      const cats = await api.listCategories();
+      setCategories(cats);
+    } catch {
+      // ignore initial error if backend is still starting
+    }
+  }, []);
 
   const refreshData = useCallback(async () => {
     setLoading(true);
@@ -45,7 +58,8 @@ export default function App() {
 
   useEffect(() => {
     api.getHealth().then(setHealth).catch(() => {});
-  }, []);
+    refreshCategories();
+  }, [refreshCategories]);
 
   useEffect(() => {
     refreshData();
@@ -63,32 +77,32 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-100">
+    <div className="min-h-screen flex flex-col">
       {/* Top Application Bar */}
-      <header className="bg-white border-b border-slate-300 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <header className="surface-card border-x-0 border-t-0 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-[#0f2544] text-white flex items-center justify-center font-bold text-sm">
             BC
           </div>
           <div>
-            <h1 className="text-sm font-bold text-slate-900 leading-tight">
+            <h1 className="text-sm font-bold text-primary-theme leading-tight">
               Bill Calculator &amp; Bill Store System
             </h1>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-muted-theme">
               Sri Lanka (LKR) · AI Recognition + Web Sheet + Playwright Automation
             </p>
           </div>
         </div>
 
         {/* Navigation Tabs */}
-        <nav className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
+        <nav className="flex items-center gap-1 surface-subtle p-1 rounded-lg border theme-border">
           <button
             type="button"
             onClick={() => setActiveTab("sheet")}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer ${
               activeTab === "sheet"
                 ? "bg-[#0f2544] text-white shadow-xs"
-                : "text-slate-700 hover:bg-white"
+                : "text-secondary-theme hover:opacity-80"
             }`}
           >
             <Table2 className="w-3.5 h-3.5" />
@@ -100,7 +114,7 @@ export default function App() {
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer ${
               activeTab === "analytics"
                 ? "bg-[#0f2544] text-white shadow-xs"
-                : "text-slate-700 hover:bg-white"
+                : "text-secondary-theme hover:opacity-80"
             }`}
           >
             <BarChart3 className="w-3.5 h-3.5" />
@@ -112,7 +126,7 @@ export default function App() {
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer ${
               activeTab === "automation"
                 ? "bg-[#0f2544] text-white shadow-xs"
-                : "text-slate-700 hover:bg-white"
+                : "text-secondary-theme hover:opacity-80"
             }`}
           >
             <Bot className="w-3.5 h-3.5" />
@@ -120,23 +134,26 @@ export default function App() {
           </button>
         </nav>
 
-        {/* Live System Status Badges */}
-        {health && (
-          <div className="flex items-center gap-2 text-[11px]">
-            <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 text-slate-700">
-              <Database className="w-3 h-3 text-sky-700" />
-              {health.database === "postgresql" ? "PostgreSQL" : "SQLite (Dev)"}
-            </span>
-            <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 text-slate-700">
-              <HardDrive className="w-3 h-3 text-emerald-700" />
-              {health.storage === "google_drive" ? "Google Drive" : "Local Vault"}
-            </span>
-            <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 text-slate-700">
-              <Sparkles className="w-3 h-3 text-amber-600" />
-              {health.gemini_ai_configured ? "Gemini AI Ready" : "AI Key Needed"}
-            </span>
-          </div>
-        )}
+        {/* System Status Badges + System Theme Toggle */}
+        <div className="flex items-center gap-2 flex-wrap">
+          {health && (
+            <div className="hidden xl:flex items-center gap-1.5 text-[11px]">
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded surface-subtle border theme-border text-secondary-theme">
+                <Database className="w-3 h-3 text-sky-500" />
+                {health.database === "postgresql" ? "PostgreSQL" : "SQLite (Dev)"}
+              </span>
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded surface-subtle border theme-border text-secondary-theme">
+                <HardDrive className="w-3 h-3 text-emerald-500" />
+                {health.storage === "google_drive" ? "Google Drive" : "Local Vault"}
+              </span>
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded surface-subtle border theme-border text-secondary-theme">
+                <Sparkles className="w-3 h-3 text-amber-500" />
+                {health.gemini_ai_configured ? "Gemini AI Ready" : "AI Key Needed"}
+              </span>
+            </div>
+          )}
+          <ThemeToggle />
+        </div>
       </header>
 
       {/* Main Content */}
@@ -144,6 +161,7 @@ export default function App() {
         {activeTab === "sheet" && (
           <WebSheet
             bills={bills}
+            categories={categories}
             analytics={analytics}
             loading={loading}
             selectedYear={selectedYear}
@@ -159,6 +177,7 @@ export default function App() {
             onInlineUpdate={handleInlineUpdate}
             onDelete={handleDelete}
             onOpenUpload={() => setUploadOpen(true)}
+            onOpenCategories={() => setCategoriesOpen(true)}
           />
         )}
 
@@ -169,8 +188,17 @@ export default function App() {
 
       <UploadModal
         open={uploadOpen}
+        categories={categories}
         onClose={() => setUploadOpen(false)}
         onSaved={refreshData}
+        onCategoryCreated={refreshCategories}
+      />
+
+      <CategoryManagerModal
+        open={categoriesOpen}
+        categories={categories}
+        onClose={() => setCategoriesOpen(false)}
+        onChanged={refreshCategories}
       />
     </div>
   );

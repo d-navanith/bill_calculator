@@ -2,6 +2,7 @@ import type {
   AnalyticsSummary,
   AutomationRun,
   Bill,
+  CategoryItem,
   HealthStatus,
   PortalInfo,
   UploadExtractResponse,
@@ -18,6 +19,20 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   getHealth: () => request<HealthStatus>("/api/health"),
+
+  listCategories: () => request<CategoryItem[]>("/api/categories"),
+
+  createCategory: (name: string, color: string) =>
+    request<CategoryItem>("/api/categories", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, color }),
+    }),
+
+  deleteCategory: (id: number) =>
+    request<{ deleted: boolean; id: number }>(`/api/categories/${id}`, {
+      method: "DELETE",
+    }),
 
   listBills: (params: {
     year?: number | null;

@@ -24,6 +24,7 @@ from ..services.bill_service import (
     list_bills,
     update_bill,
 )
+from ..services.category_service import list_categories
 from ..services.drive_storage import drive_storage
 
 router = APIRouter(prefix="/api/bills", tags=["Bills"])
@@ -67,9 +68,10 @@ async def upload_and_extract_bill(
     # 1. Store original file in Google Drive (or local vault fallback)
     stored = drive_storage.upload_bill(file_bytes, file.filename or "bill", mime_type)
 
-    # 2. Extract bill fields using Gemini 4 Hydrogen
+    # 2. Extract bill fields using Gemini 4 Hydrogen with live company categories
+    cat_names = [c.name for c in list_categories(db)]
     extracted, ai_used, ai_warning = extract_bill_with_ai(
-        file_bytes, mime_type, file.filename or "bill"
+        file_bytes, mime_type, file_name=file.filename or "bill", allowed_categories=cat_names
     )
 
     # 3. Check for possible duplicates

@@ -1,3 +1,25 @@
+export interface CategoryItem {
+  id: number;
+  name: string;
+  color: string;
+  is_default: boolean;
+}
+
+export const CATEGORY_COLORS: Record<string, { dot: string; badge: string }> = {
+  sky: { dot: "bg-sky-500", badge: "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30" },
+  amber: { dot: "bg-amber-500", badge: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30" },
+  indigo: { dot: "bg-indigo-500", badge: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30" },
+  violet: { dot: "bg-violet-500", badge: "bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30" },
+  blue: { dot: "bg-blue-500", badge: "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30" },
+  cyan: { dot: "bg-cyan-500", badge: "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30" },
+  teal: { dot: "bg-teal-500", badge: "bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30" },
+  emerald: { dot: "bg-emerald-500", badge: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30" },
+  orange: { dot: "bg-orange-500", badge: "bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/30" },
+  pink: { dot: "bg-pink-500", badge: "bg-pink-500/15 text-pink-700 dark:text-pink-300 border-pink-500/30" },
+  rose: { dot: "bg-rose-500", badge: "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30" },
+  slate: { dot: "bg-slate-500", badge: "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30" },
+};
+
 export interface LineItem {
   description: string;
   quantity: number;

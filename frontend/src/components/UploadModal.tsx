@@ -1,20 +1,28 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, FileUp, Loader2, Sparkles, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileUp, Loader2, Plus, Sparkles, X } from "lucide-react";
 import { api } from "../api/client";
 import {
-  BILL_CATEGORIES,
   BILL_STATUSES,
   DECISION_OPTIONS,
+  type CategoryItem,
   type UploadExtractResponse,
 } from "../types/bill";
 
 interface UploadModalProps {
   open: boolean;
+  categories: CategoryItem[];
   onClose: () => void;
   onSaved: () => Promise<void>;
+  onCategoryCreated: () => Promise<void>;
 }
 
-export function UploadModal({ open, onClose, onSaved }: UploadModalProps) {
+export function UploadModal({
+  open,
+  categories,
+  onClose,
+  onSaved,
+  onCategoryCreated,
+}: UploadModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   const [uploading, setUploading] = useState(false);
@@ -22,6 +30,10 @@ export function UploadModal({ open, onClose, onSaved }: UploadModalProps) {
   const [error, setError] = useState<string | null>(null);
   const [extractResult, setExtractResult] = useState<UploadExtractResponse | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
+  // Quick inline new-category state
+  const [addingCat, setAddingCat] = useState(false);
+  const [newCatName, setNewCatName] = useState("");
 
   // Form fields
   const [vendorName, setVendorName] = useState("");
@@ -52,8 +64,10 @@ export function UploadModal({ open, onClose, onSaved }: UploadModalProps) {
     setExtractResult(null);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(null);
+    setAddingCat(false);
+    setNewCatName("");
     setVendorName("");
-    setCategory("Electricity Bill");
+    setCategory(categories[0]?.name || "Electricity Bill");
     setInvoiceNumber("");
     setBillDate(new Date().toISOString().slice(0, 10));
     setItemSummary("");
@@ -70,6 +84,19 @@ export function UploadModal({ open, onClose, onSaved }: UploadModalProps) {
     onClose();
   };
 
+  const handleQuickAddCategory = async () => {
+    if (!newCatName.trim()) return;
+    try {
+      const created = await api.createCategory(newCatName.trim(), "emerald");
+      await onCategoryCreated();
+      setCategory(created.name);
+      setNewCatName("");
+      setAddingCat(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add category");
+    }
+  };
+
   const handleFileChange = async (file: File | null) => {
     if (!file) return;
     setError(null);
@@ -82,7 +109,8 @@ export function UploadModal({ open, onClose, onSaved }: UploadModalProps) {
       setExtractResult(res);
       const ex = res.extracted;
       setVendorName(ex.vendor_name || "");
-      setCategory(BILL_CATEGORIES.includes(ex.category) ? ex.category : "Other");
+      const knownNames = categories.map((c) => c.name);
+      setCategory(knownNames.includes(ex.category) ? ex.category : "Other");
       setInvoiceNumber(ex.invoice_number || "");
       setBillDate(ex.bill_date || new Date().toISOString().slice(0, 10));
       setItemSummary(ex.item_summary || file.name);
@@ -149,7 +177,7 @@ export function UploadModal({ open, onClose, onSaved }: UploadModalProps) {
         handleClose();
       }}
     >
-      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="surface-card rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Modal Header */}
         <div className="bg-[#0f2544] text-white px-5 py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -169,10 +197,10 @@ export function UploadModal({ open, onClose, onSaved }: UploadModalProps) {
         </div>
 
         {/* Split-Screen Body */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 overflow-y-auto">
+        <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x theme-divider overflow-y-auto">
           {/* Left: File Upload & Preview */}
-          <div className="p-5 bg-slate-50 flex flex-col gap-4">
-            <label className="border-2 border-dashed border-slate-300 hover:border-sky-500 bg-white rounded-lg p-5 text-center cursor-pointer transition">
+          <div className="p-5 surface-subtle flex flex-col gap-4">
+            <label className="border-2 border-dashed theme-border hover:border-sky-500 surface-card rounded-lg p-5 text-center cursor-pointer transition">
               <input
                 type="file"
                 accept="image/*,application/pdf"
@@ -180,7 +208,7 @@ export function UploadModal({ open, onClose, onSaved }: UploadModalProps) {
                 onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
               />
               {uploading ? (
-                <div className="flex flex-col items-center gap-2 text-sky-700">
+                <div className="flex flex-col items-center gap-2 text-sky-600 dark:text-sky-400">
                   <Loader2 className="w-7 h-7 animate-spin" />
                   <span className="text-sm font-semibold">
                     Uploading to Bill Store &amp; extracting with Gemini AI...
@@ -188,11 +216,11 @@ export function UploadModal({ open, onClose, onSaved }: UploadModalProps) {
                 </div>
               ) : (
                 <div className="flex flex-col items-center gap-1.5">
-                  <FileUp className="w-7 h-7 text-sky-600" />
-                  <span className="text-sm font-semibold text-slate-800">
+                  <FileUp className="w-7 h-7 text-sky-600 dark:text-sky-400" />
+                  <span className="text-sm font-semibold text-primary-theme">
                     Click to upload bill (PDF, JPG, PNG, WebP)
                   </span>
-                  <span className="text-xs text-slate-500">
+                  <span className="text-xs text-muted-theme">
                     Water, Electricity, Mobile Phone, PC Purchase, or any company invoice
                   </span>
                 </div>
@@ -202,22 +230,24 @@ export function UploadModal({ open, onClose, onSaved }: UploadModalProps) {
             {extractResult && (
               <div className="space-y-2 text-xs">
                 {extractResult.ai_used ? (
-                  <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-2 rounded">
+                  <div className="flex items-center gap-2 bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 px-3 py-2 rounded">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
                     <span>
                       AI extracted details ({Math.round((extractResult.extracted.confidence || 0) * 100)}% confidence) · Stored in{" "}
-                      <strong>{extractResult.storage_provider === "google_drive" ? "Google Drive" : "Local Vault"}</strong>
+                      <strong>
+                        {extractResult.storage_provider === "google_drive" ? "Google Drive" : "Local Vault"}
+                      </strong>
                     </span>
                   </div>
                 ) : (
-                  <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2 rounded">
+                  <div className="flex items-start gap-2 bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-300 px-3 py-2 rounded">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>{extractResult.ai_warning || "Please enter details manually."}</span>
                   </div>
                 )}
 
                 {extractResult.duplicate_warning && (
-                  <div className="flex items-start gap-2 bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded">
+                  <div className="flex items-start gap-2 bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300 px-3 py-2 rounded">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>{extractResult.duplicate_warning}</span>
                   </div>
@@ -226,7 +256,7 @@ export function UploadModal({ open, onClose, onSaved }: UploadModalProps) {
             )}
 
             {/* Document Preview */}
-            <div className="flex-1 min-h-[260px] bg-white border border-slate-200 rounded-lg overflow-hidden flex items-center justify-center">
+            <div className="flex-1 min-h-[260px] surface-card rounded-lg overflow-hidden flex items-center justify-center">
               {previewUrl ? (
                 extractResult?.file_mime_type === "application/pdf" ? (
                   <iframe src={previewUrl} title="Bill PDF preview" className="w-full h-[340px]" />
@@ -238,7 +268,7 @@ export function UploadModal({ open, onClose, onSaved }: UploadModalProps) {
                   />
                 )
               ) : (
-                <span className="text-xs text-slate-400">
+                <span className="text-xs text-muted-theme">
                   Bill preview will appear here (or enter manually on the right)
                 </span>
               )}
@@ -248,87 +278,121 @@ export function UploadModal({ open, onClose, onSaved }: UploadModalProps) {
           {/* Right: Verification Form */}
           <form onSubmit={handleSubmit} className="p-5 space-y-3 text-xs">
             {error && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded">
+              <div className="bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300 px-3 py-2 rounded">
                 {error}
               </div>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Vendor / Company *</label>
+                <label className="block font-semibold text-secondary-theme mb-1">
+                  Vendor / Company *
+                </label>
                 <input
                   type="text"
                   required
                   value={vendorName}
                   onChange={(e) => setVendorName(e.target.value)}
                   placeholder="e.g. CEB, NWSDB, Nanotek, Abans"
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded focus:ring-2 focus:ring-sky-500 outline-none"
+                  className="w-full px-2.5 py-1.5 theme-input rounded focus:ring-2 focus:ring-sky-500 outline-none"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Bill Category *</label>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded focus:ring-2 focus:ring-sky-500 outline-none"
-                >
-                  {BILL_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-semibold text-secondary-theme">Bill Category *</label>
+                  <button
+                    type="button"
+                    onClick={() => setAddingCat((v) => !v)}
+                    className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" /> Add New
+                  </button>
+                </div>
+                {addingCat ? (
+                  <div className="flex gap-1">
+                    <input
+                      type="text"
+                      value={newCatName}
+                      onChange={(e) => setNewCatName(e.target.value)}
+                      placeholder="New category name"
+                      className="flex-1 px-2 py-1.5 theme-input rounded outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleQuickAddCategory}
+                      className="px-2.5 py-1.5 bg-emerald-600 text-white rounded font-semibold cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </div>
+                ) : (
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="w-full px-2.5 py-1.5 theme-input rounded focus:ring-2 focus:ring-sky-500 outline-none"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Invoice / Bill No</label>
+                <label className="block font-semibold text-secondary-theme mb-1">
+                  Invoice / Bill No
+                </label>
                 <input
                   type="text"
                   value={invoiceNumber}
                   onChange={(e) => setInvoiceNumber(e.target.value)}
                   placeholder="INV-2026-001"
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded focus:ring-2 focus:ring-sky-500 outline-none"
+                  className="w-full px-2.5 py-1.5 theme-input rounded focus:ring-2 focus:ring-sky-500 outline-none"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Bill Date</label>
+                <label className="block font-semibold text-secondary-theme mb-1">Bill Date</label>
                 <input
                   type="date"
                   value={billDate}
                   onChange={(e) => setBillDate(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded focus:ring-2 focus:ring-sky-500 outline-none"
+                  className="w-full px-2.5 py-1.5 theme-input rounded focus:ring-2 focus:ring-sky-500 outline-none"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-4 gap-3">
               <div className="col-span-3">
-                <label className="block font-semibold text-slate-700 mb-1">Item / Description</label>
+                <label className="block font-semibold text-secondary-theme mb-1">
+                  Item / Description
+                </label>
                 <input
                   type="text"
                   value={itemSummary}
                   onChange={(e) => setItemSummary(e.target.value)}
                   placeholder="e.g. Monthly Water Bill or iPhone 16 Pro (256GB)"
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded focus:ring-2 focus:ring-sky-500 outline-none"
+                  className="w-full px-2.5 py-1.5 theme-input rounded focus:ring-2 focus:ring-sky-500 outline-none"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Qty</label>
+                <label className="block font-semibold text-secondary-theme mb-1">Qty</label>
                 <input
                   type="number"
                   min={1}
                   value={quantity}
                   onChange={(e) => setQuantity(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded focus:ring-2 focus:ring-sky-500 outline-none"
+                  className="w-full px-2.5 py-1.5 theme-input rounded focus:ring-2 focus:ring-sky-500 outline-none"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200">
+            <div className="grid grid-cols-3 gap-3 surface-subtle p-3 rounded-lg border theme-border">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Subtotal (LKR)</label>
+                <label className="block font-semibold text-secondary-theme mb-1">Subtotal (LKR)</label>
                 <input
                   type="number"
                   step="0.01"
@@ -339,11 +403,11 @@ export function UploadModal({ open, onClose, onSaved }: UploadModalProps) {
                     const tx = Number(taxAmount) || 0;
                     setTotalAmount((sub + tx).toFixed(2));
                   }}
-                  className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded font-mono outline-none"
+                  className="w-full px-2.5 py-1.5 theme-input rounded font-mono outline-none"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Tax / VAT (LKR)</label>
+                <label className="block font-semibold text-secondary-theme mb-1">Tax / VAT (LKR)</label>
                 <input
                   type="number"
                   step="0.01"
@@ -354,38 +418,38 @@ export function UploadModal({ open, onClose, onSaved }: UploadModalProps) {
                     const tx = Number(e.target.value) || 0;
                     setTotalAmount((sub + tx).toFixed(2));
                   }}
-                  className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded font-mono outline-none"
+                  className="w-full px-2.5 py-1.5 theme-input rounded font-mono outline-none"
                 />
               </div>
               <div>
-                <label className="block font-bold text-[#0f2544] mb-1">Total Cost (LKR) *</label>
+                <label className="block font-bold text-primary-theme mb-1">Total Cost (LKR) *</label>
                 <input
                   type="number"
                   step="0.01"
                   required
                   value={totalAmount}
                   onChange={(e) => setTotalAmount(e.target.value)}
-                  className="w-full px-2.5 py-1.5 bg-white border-2 border-[#0f2544] rounded font-mono font-bold outline-none"
+                  className="w-full px-2.5 py-1.5 theme-input border-2 border-sky-600 rounded font-mono font-bold outline-none"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Checker</label>
+                <label className="block font-semibold text-secondary-theme mb-1">Checker</label>
                 <input
                   type="text"
                   value={checker}
                   onChange={(e) => setChecker(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded outline-none"
+                  className="w-full px-2.5 py-1.5 theme-input rounded outline-none"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Status</label>
+                <label className="block font-semibold text-secondary-theme mb-1">Status</label>
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded outline-none"
+                  className="w-full px-2.5 py-1.5 theme-input rounded outline-none"
                 >
                   {BILL_STATUSES.map((s) => (
                     <option key={s} value={s}>
@@ -395,11 +459,11 @@ export function UploadModal({ open, onClose, onSaved }: UploadModalProps) {
                 </select>
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Decision</label>
+                <label className="block font-semibold text-secondary-theme mb-1">Decision</label>
                 <select
                   value={decision}
                   onChange={(e) => setDecision(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded outline-none"
+                  className="w-full px-2.5 py-1.5 theme-input rounded outline-none"
                 >
                   {DECISION_OPTIONS.map((d) => (
                     <option key={d} value={d}>
@@ -410,15 +474,15 @@ export function UploadModal({ open, onClose, onSaved }: UploadModalProps) {
               </div>
             </div>
 
-            <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-3">
-              <span className="text-[11px] text-slate-500">
+            <div className="pt-3 border-t theme-divider flex items-center justify-between gap-3">
+              <span className="text-[11px] text-muted-theme">
                 Entry Date &amp; Time will be auto-stamped in Sri Lanka Time (UTC+05:30).
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="px-3.5 py-2 border border-slate-300 rounded font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  className="px-3.5 py-2 border theme-border rounded font-semibold text-secondary-theme hover:opacity-80 cursor-pointer"
                 >
                   Cancel
                 </button>

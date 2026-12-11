@@ -35,7 +35,12 @@ Rules:
 """
 
 
-def extract_bill_with_ai(file_bytes: bytes, mime_type: str, file_name: str) -> tuple[ExtractedBillSchema, bool, str | None]:
+def extract_bill_with_ai(
+    file_bytes: bytes,
+    mime_type: str,
+    file_name: str,
+    allowed_categories: list[str] | None = None,
+) -> tuple[ExtractedBillSchema, bool, str | None]:
     """
     Use Google Gemini 4 Hydrogen (Interactions API) to extract structured bill data.
     Returns: (extracted_data, ai_used, warning_message)
@@ -66,10 +71,15 @@ def extract_bill_with_ai(file_bytes: bytes, mime_type: str, file_name: str) -> t
 
         content_type = "document" if mime_type == "application/pdf" else "image"
 
+        prompt = EXTRACTION_PROMPT
+        if allowed_categories:
+            cat_bullets = "\n".join(f"   - {c}" for c in allowed_categories)
+            prompt = f"{EXTRACTION_PROMPT}\nAvailable company categories (choose the closest match):\n{cat_bullets}\n"
+
         interaction = client.interactions.create(
             model=settings.gemini_model,
             input=[
-                {"type": "text", "text": EXTRACTION_PROMPT},
+                {"type": "text", "text": prompt},
                 {
                     "type": content_type,
                     "data": b64_data,

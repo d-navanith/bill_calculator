@@ -3,6 +3,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
+    Boolean,
     Date,
     DateTime,
     ForeignKey,
@@ -20,6 +21,16 @@ from .database import Base
 def now_slst() -> datetime:
     """Return current timezone-aware timestamp in Sri Lanka Standard Time (Asia/Colombo)."""
     return datetime.now(ZoneInfo(settings.default_timezone))
+
+
+class Category(Base):
+    __tablename__ = "categories"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
+    color: Mapped[str] = mapped_column(String(30), nullable=False, default="slate")
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_slst)
 
 
 class Vendor(Base):

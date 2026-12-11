@@ -34,7 +34,7 @@ export function AutomationView({ onBillsUpdated }: AutomationViewProps) {
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-slate-300 rounded-lg overflow-hidden">
+      <div className="surface-card rounded-lg overflow-hidden">
         <div className="bg-[#0f2544] text-white px-4 py-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
           <Bot className="w-4 h-4 text-emerald-400" />
           Python Playwright Bill Automation Portals
@@ -43,16 +43,20 @@ export function AutomationView({ onBillsUpdated }: AutomationViewProps) {
           {portals.map((p) => (
             <div
               key={p.portal_id}
-              className="border border-slate-200 rounded-lg p-4 flex items-center justify-between gap-3 bg-slate-50"
+              className="border theme-border rounded-lg p-4 flex items-center justify-between gap-3 surface-subtle"
             >
               <div>
-                <div className="text-sm font-bold text-slate-900">{p.display_name}</div>
-                <div className="text-xs text-slate-500 mt-0.5">
-                  ID: <code className="bg-slate-200 px-1 rounded">{p.portal_id}</code> ·{" "}
+                <div className="text-sm font-bold text-primary-theme">{p.display_name}</div>
+                <div className="text-xs text-muted-theme mt-0.5">
+                  ID: <code className="surface-card px-1 rounded">{p.portal_id}</code> ·{" "}
                   {p.status === "ready" ? (
-                    <span className="text-emerald-700 font-semibold">Ready to run</span>
+                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                      Ready to run
+                    </span>
                   ) : (
-                    <span className="text-amber-700 font-semibold">Template (needs portal login)</span>
+                    <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                      Template (needs portal login)
+                    </span>
                   )}
                 </div>
               </div>
@@ -78,13 +82,13 @@ export function AutomationView({ onBillsUpdated }: AutomationViewProps) {
       </div>
 
       {/* Automation Run Logs */}
-      <div className="bg-white border border-slate-300 rounded-lg overflow-hidden">
-        <div className="bg-slate-100 border-b border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 uppercase">
+      <div className="surface-card rounded-lg overflow-hidden">
+        <div className="surface-subtle border-b theme-border px-4 py-2 text-xs font-bold text-secondary-theme uppercase">
           Recent Playwright Automation Runs
         </div>
-        <div className="divide-y divide-slate-200">
+        <div className="divide-y theme-divider">
           {runs.length === 0 ? (
-            <div className="p-6 text-center text-xs text-slate-500">
+            <div className="p-6 text-center text-xs text-muted-theme">
               No automation runs yet. Click <strong>Run Playwright</strong> on the demo CEB portal above to test end-to-end automated bill capture.
             </div>
           ) : (
@@ -92,20 +96,20 @@ export function AutomationView({ onBillsUpdated }: AutomationViewProps) {
               <div key={r.id} className="px-4 py-3 flex items-center justify-between gap-4 text-xs">
                 <div className="flex items-center gap-2.5">
                   {r.status === "completed" ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
                   ) : r.status === "failed" ? (
-                    <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <XCircle className="w-4 h-4 text-rose-500 shrink-0" />
                   ) : (
-                    <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                    <Clock className="w-4 h-4 text-amber-500 shrink-0" />
                   )}
                   <div>
-                    <div className="font-semibold text-slate-900">
+                    <div className="font-semibold text-primary-theme">
                       {r.portal_name} · <span className="uppercase">{r.status}</span> ({r.bills_fetched} bill fetched)
                     </div>
-                    <div className="text-slate-600">{r.message}</div>
+                    <div className="text-secondary-theme">{r.message}</div>
                   </div>
                 </div>
-                <div className="text-[11px] font-mono text-slate-500 whitespace-nowrap">
+                <div className="text-[11px] font-mono text-muted-theme whitespace-nowrap">
                   {formatSLST(r.started_at)}
                 </div>
               </div>
