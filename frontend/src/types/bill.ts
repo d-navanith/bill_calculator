@@ -94,8 +94,12 @@ export interface AnalyticsSummary {
   currency: string;
   kpis: {
     total_bills: number;
+    total_subtotal_lkr: number;
     total_spend_lkr: number;
     total_tax_lkr: number;
+    avg_bill_lkr: number;
+    max_bill_lkr: number;
+    min_bill_lkr: number;
     pending_review: number;
     verified: number;
     paid: number;
@@ -106,6 +110,14 @@ export interface AnalyticsSummary {
   by_category: { category: string; count: number; total_lkr: number }[];
   by_vendor: { vendor_name: string; category: string; count: number; total_lkr: number }[];
   by_month: { month: string; count: number; total_lkr: number }[];
+  by_item: {
+    item: string;
+    category: string;
+    vendors: string[];
+    total_qty: number;
+    total_lkr: number;
+    avg_unit_lkr: number;
+  }[];
 }
 
 export interface HealthStatus {

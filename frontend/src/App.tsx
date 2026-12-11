@@ -47,7 +47,7 @@ export default function App() {
           status: statusFilter,
           search: searchQuery,
         }),
-        api.getAnalytics(selectedYear, selectedMonth),
+        api.getAnalytics(selectedYear, selectedMonth, categoryFilter),
       ]);
       setBills(billRows);
       setAnalytics(summary);
@@ -181,7 +181,19 @@ export default function App() {
           />
         )}
 
-        {activeTab === "analytics" && <AnalyticsView analytics={analytics} />}
+        {activeTab === "analytics" && (
+          <AnalyticsView
+            analytics={analytics}
+            categories={categories}
+            selectedYear={selectedYear}
+            selectedMonth={selectedMonth}
+            categoryFilter={categoryFilter}
+            onYearChange={setSelectedYear}
+            onMonthChange={setSelectedMonth}
+            onCategoryChange={setCategoryFilter}
+            onBillAdded={refreshData}
+          />
+        )}
 
         {activeTab === "automation" && <AutomationView onBillsUpdated={refreshData} />}
       </main>

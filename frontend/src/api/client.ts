@@ -79,10 +79,17 @@ export const api = {
       method: "DELETE",
     }),
 
-  getAnalytics: (year?: number | null, month?: number | null) => {
+  getAnalytics: (
+    year?: number | null,
+    month?: number | null,
+    category?: string,
+    vendor?: string
+  ) => {
     const sp = new URLSearchParams();
     if (year) sp.set("year", String(year));
     if (month) sp.set("month", String(month));
+    if (category && category !== "All") sp.set("category", category);
+    if (vendor && vendor !== "All") sp.set("vendor", vendor);
     const qs = sp.toString();
     return request<AnalyticsSummary>(`/api/analytics/summary${qs ? `?${qs}` : ""}`);
   },

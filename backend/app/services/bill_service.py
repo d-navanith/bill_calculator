@@ -176,12 +176,24 @@ def delete_bill(db: Session, bill_id: int) -> bool:
     return True
 
 
-def get_analytics_summary(db: Session, year: int | None = None, month: int | None = None) -> dict:
-    bills = list_bills(db, year=year, month=month)
+def get_analytics_summary(
+    db: Session,
+    year: int | None = None,
+    month: int | None = None,
+    category: str | None = None,
+    vendor: str | None = None,
+) -> dict:
+    bills = list_bills(db, year=year, month=month, category=category, vendor=vendor)
 
     total_bills = len(bills)
-    total_spend = sum((float(b.total_amount) for b in bills), 0.0)
+    amounts = [float(b.total_amount) for b in bills]
+    total_spend = sum(amounts, 0.0)
+    total_subtotal = sum((float(b.subtotal) for b in bills), 0.0)
     total_tax = sum((float(b.tax_amount) for b in bills), 0.0)
+    avg_bill = round(total_spend / total_bills, 2) if total_bills else 0.0
+    max_bill = round(max(amounts), 2) if amounts else 0.0
+    min_bill = round(min(amounts), 2) if amounts else 0.0
+
     pending_count = sum(1 for b in bills if b.status == "Pending Review")
     verified_count = sum(1 for b in bills if b.status == "Verified")
     paid_count = sum(1 for b in bills if b.status == "Paid")
@@ -190,6 +202,7 @@ def get_analytics_summary(db: Session, year: int | None = None, month: int | Non
     by_category: dict[str, dict] = {}
     by_vendor: dict[str, dict] = {}
     by_month: dict[str, dict] = {}
+    by_item: dict[str, dict] = {}
 
     for b in bills:
         amt = float(b.total_amount)
@@ -213,16 +226,52 @@ def get_analytics_summary(db: Session, year: int | None = None, month: int | Non
         m["count"] += 1
         m["total_lkr"] = round(m["total_lkr"] + amt, 2)
 
+        # Item / description spend aggregation
+        item_label = (b.item_summary or b.category).strip()
+        item_key = item_label.lower()
+        it = by_item.setdefault(
+            item_key,
+            {
+                "item": item_label,
+                "category": b.category,
+                "vendors": set(),
+                "total_qty": 0,
+                "total_lkr": 0.0,
+            },
+        )
+        it["vendors"].add(b.vendor_name)
+        it["total_qty"] += int(b.quantity or 1)
+        it["total_lkr"] = round(it["total_lkr"] + amt, 2)
+
     categories_sorted = sorted(by_category.values(), key=lambda x: x["total_lkr"], reverse=True)
     vendors_sorted = sorted(by_vendor.values(), key=lambda x: x["total_lkr"], reverse=True)
     months_sorted = sorted(by_month.values(), key=lambda x: x["month"])
+    items_sorted = sorted(
+        [
+            {
+                "item": it["item"],
+                "category": it["category"],
+                "vendors": sorted(it["vendors"]),
+                "total_qty": it["total_qty"],
+                "total_lkr": it["total_lkr"],
+                "avg_unit_lkr": round(it["total_lkr"] / max(it["total_qty"], 1), 2),
+            }
+            for it in by_item.values()
+        ],
+        key=lambda x: x["total_lkr"],
+        reverse=True,
+    )
 
     return {
         "currency": "LKR",
         "kpis": {
             "total_bills": total_bills,
+            "total_subtotal_lkr": round(total_subtotal, 2),
             "total_spend_lkr": round(total_spend, 2),
             "total_tax_lkr": round(total_tax, 2),
+            "avg_bill_lkr": avg_bill,
+            "max_bill_lkr": max_bill,
+            "min_bill_lkr": min_bill,
             "pending_review": pending_count,
             "verified": verified_count,
             "paid": paid_count,
@@ -233,4 +282,5 @@ def get_analytics_summary(db: Session, year: int | None = None, month: int | Non
         "by_category": categories_sorted,
         "by_vendor": vendors_sorted,
         "by_month": months_sorted,
+        "by_item": items_sorted[:25],
     }
