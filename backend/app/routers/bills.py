@@ -17,11 +17,14 @@ from ..schemas import (
     BillUpdate,
     UploadExtractResponse,
 )
+from ..models import User
 from ..services.ai_extractor import extract_bill_with_ai
+from ..services.auth_service import get_optional_user, log_audit
 from ..services.bill_service import (
     check_duplicate_bill,
     create_bill,
     delete_bill,
+    get_calendar_month_summary,
     list_bills,
     update_bill,
 )
@@ -105,10 +108,20 @@ async def upload_and_extract_bill(
     )
 
 
+@router.get("/calendar")
+def get_calendar_summary(
+    year: int = Query(...),
+    month: int = Query(..., ge=1, le=12),
+    db: Session = Depends(get_db),
+):
+    return {"year": year, "month": month, "days": get_calendar_month_summary(db, year, month)}
+
+
 @router.get("", response_model=list[BillResponse])
 def get_bills(
     year: int | None = Query(default=None),
     month: int | None = Query(default=None, ge=1, le=12),
+    day: date | None = Query(default=None),
     category: str | None = Query(default=None),
     status: str | None = Query(default=None),
     vendor: str | None = Query(default=None),
@@ -119,6 +132,7 @@ def get_bills(
         db,
         year=year,
         month=month,
+        day=day,
         category=category,
         status=status,
         vendor=vendor,
@@ -127,28 +141,56 @@ def get_bills(
 
 
 @router.post("", response_model=BillResponse, status_code=201)
-def create_new_bill(payload: BillCreate, db: Session = Depends(get_db)):
+def create_new_bill(
+    payload: BillCreate,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
     bill = create_bill(db, payload)
+    log_audit(
+        db,
+        action="CREATE_BILL",
+        entity="bill",
+        details=f"Added bill #{bill.id}: {bill.vendor_name} ({bill.category}) - Rs. {bill.total_amount:,.2f}",
+        user=user,
+    )
     if settings.google_sheet_auto_sync and settings.is_google_sheets_configured:
         sheets_sync.sync_all_bills(db)
     return bill
 
 
 @router.patch("/{bill_id}", response_model=BillResponse)
-def patch_bill(bill_id: int, payload: BillUpdate, db: Session = Depends(get_db)):
+def patch_bill(
+    bill_id: int,
+    payload: BillUpdate,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
     updated = update_bill(db, bill_id, payload)
     if not updated:
         raise HTTPException(status_code=404, detail="Bill not found")
+    log_audit(
+        db,
+        action="UPDATE_BILL",
+        entity="bill",
+        details=f"Updated bill #{bill_id} ({updated.vendor_name}) — status={updated.status}, decision={updated.decision}, category={updated.category}",
+        user=user,
+    )
     if settings.google_sheet_auto_sync and settings.is_google_sheets_configured:
         sheets_sync.sync_all_bills(db)
     return updated
 
 
 @router.delete("/{bill_id}")
-def remove_bill(bill_id: int, db: Session = Depends(get_db)):
+def remove_bill(
+    bill_id: int,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
     ok = delete_bill(db, bill_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Bill not found")
+    log_audit(db, action="DELETE_BILL", entity="bill", details=f"Deleted bill #{bill_id}", user=user)
     return {"deleted": True, "id": bill_id}
 
 

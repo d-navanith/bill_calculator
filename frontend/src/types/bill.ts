@@ -1,3 +1,29 @@
+export interface UserAccount {
+  id: number;
+  full_name: string;
+  email: string;
+  role: "super_admin" | "admin";
+  is_active: boolean;
+  created_at: string;
+  last_login_at: string | null;
+}
+
+export interface AuditLogItem {
+  id: number;
+  timestamp: string;
+  user_id: number | null;
+  user_name: string;
+  user_role: string;
+  action: string;
+  entity: string;
+  details: string;
+}
+
+export interface CalendarDayInfo {
+  count: number;
+  total_lkr: number;
+}
+
 export interface CategoryItem {
   id: number;
   name: string;

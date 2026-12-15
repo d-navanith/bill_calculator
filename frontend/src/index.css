@@ -10,37 +10,60 @@
     color-scheme: light;
   }
 
-  /* Semantic System Theme Tokens (adapts automatically to OS & manual toggle) */
-  --bg-app: light-dark(#f1f5f9, #0b1120);
-  --bg-surface: light-dark(#ffffff, #111827);
-  --bg-subtle: light-dark(#f8fafc, #1e293b);
-  --bg-kpi: light-dark(#e8f0f9, #172554);
-  --bg-header: light-dark(#0f2544, #0a192f);
-  --bg-row-hover: light-dark(#f0f9ff, #1e293b);
-  --bg-tab-bar: light-dark(#e2e8f0, #0f172a);
-  --bg-input: light-dark(#ffffff, #0f172a);
-  --border-color: light-dark(#cbd5e1, #334155);
-  --border-subtle: light-dark(#e2e8f0, #1f2937);
-  --text-primary: light-dark(#0f172a, #f1f5f9);
-  --text-secondary: light-dark(#334155, #cbd5e1);
-  --text-muted: light-dark(#64748b, #94a3b8);
-  --accent-brand: light-dark(#0f2544, #38bdf8);
+  /* Mockup-faithful Brand & Surface Palette (adapts cleanly to System / Light / Dark) */
+  --brand-emerald: #2bb673;
+  --btn-lime: #84f936;
+  --btn-lime-hover: #73e626;
+  --btn-sky: #3eb8f0;
+  --btn-sky-hover: #29a5de;
+  --btn-peach: #fdd18e;
+  --btn-peach-hover: #fbc16c;
+  --btn-coral: #f97373;
+  --btn-coral-hover: #ef5858;
+  --brand-teal: #0d9488;
 
-  --scrollbar-track: light-dark(#e2e8f0, #0f172a);
-  --scrollbar-thumb: light-dark(#94a3b8, #475569);
+  --bg-chrome: light-dark(#f2f2f2, #0f172a);
+  --bg-app: light-dark(#ffffff, #0b1120);
+  --bg-surface: light-dark(#ffffff, #111827);
+  --bg-panel: light-dark(#f5f5f5, #1e293b);
+  --bg-subtle: light-dark(#f3f4f6, #1e293b);
+  --bg-input-soft: light-dark(#e5e5e5, #1f2937);
+  --bg-input: light-dark(#ffffff, #0f172a);
+  --bg-kpi: light-dark(#e8f0f9, #172554);
+  --bg-row-hover: light-dark(#f0fdf4, #1e293b);
+  --bg-tab-bar: light-dark(#e5e7eb, #0f172a);
+  --border-color: light-dark(#e0e0e0, #334155);
+  --border-subtle: light-dark(#e5e7eb, #1f2937);
+  --text-primary: light-dark(#111827, #f1f5f9);
+  --text-secondary: light-dark(#374151, #cbd5e1);
+  --text-muted: light-dark(#6b7280, #94a3b8);
+
+  --scrollbar-track: light-dark(#e5e7eb, #0f172a);
+  --scrollbar-thumb: light-dark(#9ca3af, #475569);
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-  accent-color: light-dark(#0f2544, #38bdf8);
+  accent-color: #2bb673;
 }
 
 body {
   background-color: var(--bg-app);
   color: var(--text-primary);
+  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
-/* Theme utility helpers */
+.chrome-bar {
+  background-color: var(--bg-chrome);
+  border-color: var(--border-color);
+}
+
 .surface-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-color);
+  color: var(--text-primary);
+}
+
+.surface-panel {
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
   color: var(--text-primary);
 }
 
@@ -53,6 +76,16 @@ body {
 .kpi-strip {
   background-color: var(--bg-kpi);
   border-color: var(--border-color);
+}
+
+.soft-input {
+  background-color: var(--bg-input-soft);
+  color: var(--text-primary);
+  border: 1px solid transparent;
+}
+.soft-input:focus {
+  border-color: var(--brand-emerald);
+  outline: none;
 }
 
 .theme-input {
@@ -81,12 +114,53 @@ body {
   color: var(--text-muted);
 }
 
-/* Modern Web Guidance: Responsive Sticky Table & Native Modal Dialog */
+/* Mockup Signature Buttons */
+.btn-lime {
+  background-color: var(--btn-lime);
+  color: #111827;
+  font-weight: 700;
+  transition: background-color 150ms ease, transform 100ms ease;
+}
+.btn-lime:hover:not(:disabled) {
+  background-color: var(--btn-lime-hover);
+}
+
+.btn-sky {
+  background-color: var(--btn-sky);
+  color: #ffffff;
+  font-weight: 700;
+  transition: background-color 150ms ease;
+}
+.btn-sky:hover:not(:disabled) {
+  background-color: var(--btn-sky-hover);
+}
+
+.btn-peach {
+  background-color: var(--btn-peach);
+  color: #111827;
+  font-weight: 700;
+  transition: background-color 150ms ease;
+}
+.btn-peach:hover:not(:disabled) {
+  background-color: var(--btn-peach-hover);
+}
+
+.btn-coral {
+  background-color: var(--btn-coral);
+  color: #ffffff;
+  font-weight: 700;
+  transition: background-color 150ms ease;
+}
+.btn-coral:hover:not(:disabled) {
+  background-color: var(--btn-coral-hover);
+}
+
+/* Sticky Responsive Web Sheet */
 .sheet-wrapper {
   overflow: auto;
   max-inline-size: 100%;
-  max-block-size: calc(100vh - 330px);
-  min-block-size: 340px;
+  max-block-size: 520px;
+  min-block-size: 260px;
   container-type: inline-size;
 }
 
@@ -114,7 +188,6 @@ body {
   background-color: var(--bg-row-hover);
 }
 
-/* Native <dialog> scroll containment */
 dialog:modal {
   overscroll-behavior: contain;
   margin: auto;
@@ -127,7 +200,7 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background: rgba(2, 6, 23, 0.68);
+  background: rgba(2, 6, 23, 0.65);
   backdrop-filter: blur(3px);
   overflow: hidden;
   overscroll-behavior: contain;

@@ -113,6 +113,7 @@ def list_bills(
     db: Session,
     year: int | None = None,
     month: int | None = None,
+    day: date | None = None,
     category: str | None = None,
     status: str | None = None,
     vendor: str | None = None,
@@ -120,14 +121,20 @@ def list_bills(
 ) -> list[Bill]:
     q = db.query(Bill).options(joinedload(Bill.line_items))
 
-    if year:
+    if day:
         q = q.filter(
-            extract("year", func.coalesce(Bill.bill_date, Bill.entry_timestamp)) == year
+            (Bill.bill_date == day)
+            | (func.date(Bill.entry_timestamp) == day)
         )
-    if month:
-        q = q.filter(
-            extract("month", func.coalesce(Bill.bill_date, Bill.entry_timestamp)) == month
-        )
+    else:
+        if year:
+            q = q.filter(
+                extract("year", func.coalesce(Bill.bill_date, Bill.entry_timestamp)) == year
+            )
+        if month:
+            q = q.filter(
+                extract("month", func.coalesce(Bill.bill_date, Bill.entry_timestamp)) == month
+            )
     if category and category != "All":
         q = q.filter(Bill.category == category)
     if status and status != "All":
@@ -145,6 +152,27 @@ def list_bills(
         )
 
     return q.order_by(Bill.entry_timestamp.desc(), Bill.id.desc()).all()
+
+
+def get_calendar_month_summary(db: Session, year: int, month: int) -> dict[str, dict]:
+    """Return { 'YYYY-MM-DD': { 'count': N, 'total_lkr': X } } for calendar day badges."""
+    bills = db.query(Bill).all()
+    days: dict[str, dict] = {}
+    for b in bills:
+        # Include bill on its entry date (and bill date if in this month)
+        ref_dates = set()
+        if b.entry_timestamp:
+            d_entry = b.entry_timestamp.date()
+            if d_entry.year == year and d_entry.month == month:
+                ref_dates.add(d_entry.isoformat())
+        if b.bill_date and b.bill_date.year == year and b.bill_date.month == month:
+            ref_dates.add(b.bill_date.isoformat())
+
+        for key in ref_dates:
+            entry = days.setdefault(key, {"count": 0, "total_lkr": 0.0})
+            entry["count"] += 1
+            entry["total_lkr"] = round(entry["total_lkr"] + float(b.total_amount or 0), 2)
+    return days
 
 
 def update_bill(db: Session, bill_id: int, payload: BillUpdate) -> Bill | None:

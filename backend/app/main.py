@@ -4,13 +4,15 @@ from fastapi.responses import FileResponse
 
 from .config import settings
 from .database import Base, SessionLocal, engine
-from .routers import analytics, automation, bills, categories, sheets
+from .routers import analytics, auth_users, automation, bills, categories, sheets
+from .services.auth_service import seed_default_users
 from .services.category_service import seed_default_categories
 
 # Create tables on startup (PostgreSQL or SQLite dev fallback)
 Base.metadata.create_all(bind=engine)
 with SessionLocal() as _db:
     seed_default_categories(_db)
+    seed_default_users(_db)
 
 app = FastAPI(
     title="Bill Calculator & Bill Store System (Sri Lanka — LKR)",
@@ -25,6 +27,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth_users.router)
 app.include_router(bills.router)
 app.include_router(categories.router)
 app.include_router(analytics.router)

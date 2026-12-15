@@ -23,6 +23,40 @@ def now_slst() -> datetime:
     return datetime.now(ZoneInfo(settings.default_timezone))
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    full_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    email: Mapped[str] = mapped_column(String(200), unique=True, nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(300), nullable=False)
+    role: Mapped[str] = mapped_column(String(30), nullable=False, default="admin")  # "super_admin" | "admin"
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_slst, nullable=False)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_slst, nullable=False, index=True)
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    user_name: Mapped[str] = mapped_column(String(150), nullable=False, default="System")
+    user_role: Mapped[str] = mapped_column(String(30), nullable=False, default="system")
+    action: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    entity: Mapped[str] = mapped_column(String(80), nullable=False, default="system")
+    details: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+class AppSetting(Base):
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_slst, onupdate=now_slst, nullable=False)
+
+
 class Category(Base):
     __tablename__ = "categories"
 
