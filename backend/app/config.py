@@ -19,6 +19,9 @@ class Settings(BaseSettings):
 
     google_drive_credentials_file: str = ""
     google_drive_root_folder_id: str = ""
+    google_sheet_id: str = ""
+    google_sheet_tab_name: str = "Bill Log"
+    google_sheet_auto_sync: bool = True
 
     default_currency: str = "LKR"
     default_timezone: str = "Asia/Colombo"
@@ -53,6 +56,16 @@ class Settings(BaseSettings):
             self.google_drive_credentials_file
             and Path(self.google_drive_credentials_file).exists()
         )
+
+    @property
+    def is_google_sheets_configured(self) -> bool:
+        return bool(self.google_sheet_id and self.is_google_drive_configured)
+
+    @property
+    def google_sheet_url(self) -> str | None:
+        if not self.google_sheet_id:
+            return None
+        return f"https://docs.google.com/spreadsheets/d/{self.google_sheet_id}/edit"
 
 
 settings = Settings()

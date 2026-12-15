@@ -130,6 +130,23 @@ export interface HealthStatus {
   timezone: string;
 }
 
+export interface SheetStatus {
+  sheet_id: string | null;
+  tab_name: string;
+  sheet_url: string | null;
+  auto_sync_enabled: boolean;
+  api_ready: boolean;
+}
+
+export interface SheetSyncResult {
+  synced: boolean;
+  rows_synced?: number;
+  tab_name?: string;
+  sheet_url?: string | null;
+  message?: string;
+  error?: string;
+}
+
 export interface PortalInfo {
   portal_id: string;
   display_name: string;

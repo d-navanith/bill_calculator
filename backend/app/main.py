@@ -4,7 +4,7 @@ from fastapi.responses import FileResponse
 
 from .config import settings
 from .database import Base, SessionLocal, engine
-from .routers import analytics, automation, bills, categories
+from .routers import analytics, automation, bills, categories, sheets
 from .services.category_service import seed_default_categories
 
 # Create tables on startup (PostgreSQL or SQLite dev fallback)
@@ -29,6 +29,7 @@ app.include_router(bills.router)
 app.include_router(categories.router)
 app.include_router(analytics.router)
 app.include_router(automation.router)
+app.include_router(sheets.router)
 
 
 @app.get("/api/health")

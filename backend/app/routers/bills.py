@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
+from ..config import settings
 from ..database import get_db
 from ..schemas import (
     BILL_CATEGORIES,
@@ -26,6 +27,7 @@ from ..services.bill_service import (
 )
 from ..services.category_service import list_categories
 from ..services.drive_storage import drive_storage
+from ..services.sheets_sync import sheets_sync
 
 router = APIRouter(prefix="/api/bills", tags=["Bills"])
 
@@ -126,7 +128,10 @@ def get_bills(
 
 @router.post("", response_model=BillResponse, status_code=201)
 def create_new_bill(payload: BillCreate, db: Session = Depends(get_db)):
-    return create_bill(db, payload)
+    bill = create_bill(db, payload)
+    if settings.google_sheet_auto_sync and settings.is_google_sheets_configured:
+        sheets_sync.sync_all_bills(db)
+    return bill
 
 
 @router.patch("/{bill_id}", response_model=BillResponse)
@@ -134,6 +139,8 @@ def patch_bill(bill_id: int, payload: BillUpdate, db: Session = Depends(get_db))
     updated = update_bill(db, bill_id, payload)
     if not updated:
         raise HTTPException(status_code=404, detail="Bill not found")
+    if settings.google_sheet_auto_sync and settings.is_google_sheets_configured:
+        sheets_sync.sync_all_bills(db)
     return updated
 
 

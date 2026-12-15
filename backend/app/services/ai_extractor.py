@@ -65,8 +65,31 @@ def extract_bill_with_ai(
             "GEMINI_API_KEY is not configured in .env. Please enter bill details manually or add your Gemini API key for automatic AI recognition.",
         )
 
+    if settings.gemini_api_key.startswith("AQ."):
+        fallback = ExtractedBillSchema(
+            vendor_name="Enter Vendor Manually",
+            category="Other",
+            bill_date=date.today().isoformat(),
+            item_summary=file_name,
+            quantity=1,
+            currency=settings.default_currency,
+            subtotal=0.0,
+            tax_amount=0.0,
+            discount_amount=0.0,
+            total_amount=0.0,
+            confidence=0.0,
+        )
+        return (
+            fallback,
+            False,
+            "Your GEMINI_API_KEY starts with 'AQ.' (Google Cloud Vertex key). Please replace it in .env with a Google AI Studio API key (starts with 'AIza...') from https://aistudio.google.com/apikey for automatic AI extraction.",
+        )
+
     try:
-        client = genai.Client(api_key=settings.gemini_api_key)
+        client = genai.Client(
+            api_key=settings.gemini_api_key,
+            http_options={"timeout": 20000},
+        )
         b64_data = base64.b64encode(file_bytes).decode("utf-8")
 
         content_type = "document" if mime_type == "application/pdf" else "image"

@@ -7,13 +7,14 @@ import { CategoryManagerModal } from "./components/CategoryManagerModal";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { UploadModal } from "./components/UploadModal";
 import { WebSheet } from "./components/WebSheet";
-import type { AnalyticsSummary, Bill, CategoryItem, HealthStatus } from "./types/bill";
+import type { AnalyticsSummary, Bill, CategoryItem, HealthStatus, SheetStatus } from "./types/bill";
 
 type TabKey = "sheet" | "analytics" | "automation";
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>("sheet");
   const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [sheetStatus, setSheetStatus] = useState<SheetStatus | null>(null);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [bills, setBills] = useState<Bill[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
@@ -58,6 +59,7 @@ export default function App() {
 
   useEffect(() => {
     api.getHealth().then(setHealth).catch(() => {});
+    api.getSheetStatus().then(setSheetStatus).catch(() => {});
     refreshCategories();
   }, [refreshCategories]);
 
@@ -163,6 +165,7 @@ export default function App() {
             bills={bills}
             categories={categories}
             analytics={analytics}
+            sheetStatus={sheetStatus}
             loading={loading}
             selectedYear={selectedYear}
             selectedMonth={selectedMonth}

@@ -5,6 +5,8 @@ import type {
   CategoryItem,
   HealthStatus,
   PortalInfo,
+  SheetStatus,
+  SheetSyncResult,
   UploadExtractResponse,
 } from "../types/bill";
 
@@ -12,6 +14,9 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   if (!res.ok) {
     const text = await res.text();
+    if (res.status === 500 && !text) {
+      throw new Error("Backend server is not running on port 8000. Please start the Python FastAPI backend.");
+    }
     throw new Error(text || `HTTP ${res.status}`);
   }
   return res.json() as Promise<T>;
@@ -102,4 +107,15 @@ export const api = {
     request<AutomationRun>(`/api/automation/run/${portalId}`, {
       method: "POST",
     }),
+
+  getSheetStatus: () => request<SheetStatus>("/api/sheets/status"),
+
+  syncGoogleSheet: () =>
+    request<SheetSyncResult>("/api/sheets/sync", { method: "POST" }),
+
+  getFormulasTsv: async (): Promise<string> => {
+    const res = await fetch("/api/sheets/export/formulas-tsv");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.text();
+  },
 };
