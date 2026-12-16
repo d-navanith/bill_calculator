@@ -35,7 +35,7 @@
   - **`Admin`**: Scoped to *Dashboard*, *Update*, *Calendar*, and personal *Settings* (name, email, profile photo, password).
 - **Enterprise Security & Silent Super Admin Monitoring**
   - **Silent Security Alerts**: Automatically alerts `S. Admin` (invisible to Admins) on Admin **password changes**, **failed logins**, **bill deletions**, **bill edits (exact before → after diff)**, **profile changes**, and **Google Sheet URL changes**—complete with IP address and browser/OS device info.
-  - **15-Minute Inactivity Auto-Logout**: Automatically signs out idle users after 15 minutes (with a 60-second countdown warning modal and `Stay Logged In` option) and records `AUTO_LOGOUT` in the audit trail.
+  - **3-Minute Inactivity Auto-Logout**: Automatically signs out idle users after 3 minutes (with a 30-second countdown warning modal and `Stay Logged In` option) and records `AUTO_LOGOUT` in the audit trail.
   - **Forensic Audit History**: Searchable, filterable by user/action, with **1-click CSV Export**.
 - **Responsive Modern UI & Performance**
   - Full System / Light / Dark theme (`light-dark()` tokens), `Plus Jakarta Sans` + `JetBrains Mono` typography, responsive mobile navigation drawer, global Toast notifications, code-split lazy views, debounced search, and in-memory DB caching.

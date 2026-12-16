@@ -23,8 +23,8 @@ const UserManageView = lazy(() =>
   import("./components/UserManageView").then((m) => ({ default: m.UserManageView }))
 );
 
-const IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes auto-logout for security
-const IDLE_WARNING_MS = 14 * 60 * 1000; // Show 60-second countdown warning at 14 min
+const IDLE_TIMEOUT_MS = 3 * 60 * 1000; // 3 minutes auto-logout for security
+const IDLE_WARNING_MS = 150 * 1000; // Show 30-second countdown warning at 2m 30s
 import type {
   AnalyticsSummary,
   Bill,
@@ -115,7 +115,7 @@ export default function App() {
       setIdleSecondsLeft(null);
       setActivePage("update");
       setSessionNotice(
-        "You were automatically logged out after 15 minutes of inactivity for security. Please sign in again."
+        "You were automatically logged out after 3 minutes of inactivity for security. Please sign in again."
       );
       toast.warning("Session Timed Out", "Signed out automatically due to inactivity.");
     };
