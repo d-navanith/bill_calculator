@@ -112,9 +112,15 @@ async def upload_and_extract_bill(
 def get_calendar_summary(
     year: int = Query(...),
     month: int = Query(..., ge=1, le=12),
+    category: str | None = Query(default=None),
+    status: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
-    return {"year": year, "month": month, "days": get_calendar_month_summary(db, year, month)}
+    return {
+        "year": year,
+        "month": month,
+        "days": get_calendar_month_summary(db, year, month, category=category, status=status),
+    }
 
 
 @router.get("", response_model=list[BillResponse])

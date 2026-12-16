@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Plus, Tag, Trash2, X } from "lucide-react";
 import { api } from "../api/client";
 import { CATEGORY_COLORS, type CategoryItem } from "../types/bill";
+import { useToast } from "./ToastProvider";
 
 interface CategoryManagerModalProps {
   open: boolean;
@@ -18,6 +19,7 @@ export function CategoryManagerModal({
   onClose,
   onChanged,
 }: CategoryManagerModalProps) {
+  const toast = useToast();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState("");
   const [color, setColor] = useState("emerald");
@@ -38,10 +40,13 @@ export function CategoryManagerModal({
     setError(null);
     try {
       await api.createCategory(name.trim(), color);
+      toast.success("Category Created", `"${name.trim()}" added.`);
       setName("");
       await onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add category");
+      const msg = err instanceof Error ? err.message : "Could not add category";
+      setError(msg);
+      toast.error("Add Category Failed", msg);
     } finally {
       setSaving(false);
     }
@@ -51,9 +56,12 @@ export function CategoryManagerModal({
     setError(null);
     try {
       await api.deleteCategory(id);
+      toast.warning("Category Deleted", "Custom category removed.");
       await onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete category");
+      const msg = err instanceof Error ? err.message : "Could not delete category";
+      setError(msg);
+      toast.error("Delete Failed", msg);
     }
   };
 
@@ -68,7 +76,7 @@ export function CategoryManagerModal({
       }}
     >
       <div className="surface-card rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
-        <div className="bg-[#0f2544] text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="bg-[#1f2937] text-white px-5 py-3.5 flex items-center justify-between border-b-2 border-[#2bb673]">
           <div className="flex items-center gap-2">
             <Tag className="w-4 h-4 text-sky-400" />
             <h1 id="cat-manager-title" className="text-sm font-bold">
@@ -107,7 +115,7 @@ export function CategoryManagerModal({
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#0f2544] hover:bg-slate-800 text-white rounded font-semibold disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1 px-3.5 py-1.5 btn-lime rounded-lg text-xs disabled:opacity-50 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add

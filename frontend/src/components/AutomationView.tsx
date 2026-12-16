@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { Bot, CheckCircle2, Clock, Loader2, Play, XCircle } from "lucide-react";
 import { api } from "../api/client";
 import { formatSLST, type AutomationRun, type PortalInfo } from "../types/bill";
+import { useToast } from "./ToastProvider";
 
 interface AutomationViewProps {
   onBillsUpdated: () => Promise<void>;
 }
 
 export function AutomationView({ onBillsUpdated }: AutomationViewProps) {
+  const toast = useToast();
   const [portals, setPortals] = useState<PortalInfo[]>([]);
   const [runs, setRuns] = useState<AutomationRun[]>([]);
   const [runningId, setRunningId] = useState<string | null>(null);
@@ -24,9 +26,17 @@ export function AutomationView({ onBillsUpdated }: AutomationViewProps) {
 
   const handleRun = async (portalId: string) => {
     setRunningId(portalId);
+    toast.info("Playwright Started", `Running automation for ${portalId}...`);
     try {
-      await api.runPortal(portalId);
+      const res = await api.runPortal(portalId);
       await Promise.all([loadData(), onBillsUpdated()]);
+      if (res.status === "completed") {
+        toast.success("Automation Completed", res.message || `Fetched ${res.bills_fetched} bill(s).`);
+      } else {
+        toast.warning("Automation Notice", res.message || "Portal run did not complete.");
+      }
+    } catch (err) {
+      toast.error("Automation Error", err instanceof Error ? err.message : "Playwright run failed");
     } finally {
       setRunningId(null);
     }
@@ -34,8 +44,8 @@ export function AutomationView({ onBillsUpdated }: AutomationViewProps) {
 
   return (
     <div className="space-y-4">
-      <div className="surface-card rounded-lg overflow-hidden">
-        <div className="bg-[#0f2544] text-white px-4 py-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
+      <div className="surface-card rounded-2xl overflow-hidden">
+        <div className="bg-[#1f2937] text-white px-4 py-2.5 flex items-center gap-2 text-xs font-bold uppercase tracking-wider border-b-2 border-[#2bb673]">
           <Bot className="w-4 h-4 text-emerald-400" />
           Python Playwright Bill Automation Portals
         </div>
@@ -64,7 +74,7 @@ export function AutomationView({ onBillsUpdated }: AutomationViewProps) {
                 type="button"
                 disabled={runningId !== null}
                 onClick={() => handleRun(p.portal_id)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold bg-[#0f2544] hover:bg-slate-800 text-white disabled:opacity-50 cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl btn-lime text-xs disabled:opacity-50 cursor-pointer shrink-0"
               >
                 {runningId === p.portal_id ? (
                   <>

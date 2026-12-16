@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { Shield, Trash2, UserCheck, UserPlus, UserX, Users } from "lucide-react";
 import { api } from "../api/client";
 import { formatSLST, type UserAccount } from "../types/bill";
+import { useToast } from "./ToastProvider";
 
 interface UserManageViewProps {
   currentUser: UserAccount;
 }
 
 export function UserManageView({ currentUser }: UserManageViewProps) {
+  const toast = useToast();
   const [users, setUsers] = useState<UserAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -38,13 +40,16 @@ export function UserManageView({ currentUser }: UserManageViewProps) {
     setCreating(true);
     try {
       await api.createUser({ full_name: fullName, email, password, role });
+      toast.success("User Created", `${fullName} (${role === "super_admin" ? "S. Admin" : "Admin"}) added.`);
       setFullName("");
       setEmail("");
       setPassword("");
       setRole("admin");
       await loadUsers();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create user");
+      const msg = err instanceof Error ? err.message : "Could not create user";
+      setError(msg);
+      toast.error("Create User Failed", msg);
     } finally {
       setCreating(false);
     }
@@ -54,9 +59,13 @@ export function UserManageView({ currentUser }: UserManageViewProps) {
     setError(null);
     try {
       await api.updateUser(u.id, { is_active: !u.is_active });
+      if (u.is_active) toast.warning("Account Disabled", `${u.full_name} can no longer log in.`);
+      else toast.success("Account Enabled", `${u.full_name} is now active.`);
       await loadUsers();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Update failed");
+      const msg = err instanceof Error ? err.message : "Update failed";
+      setError(msg);
+      toast.error("Update Failed", msg);
     }
   };
 
@@ -64,9 +73,12 @@ export function UserManageView({ currentUser }: UserManageViewProps) {
     setError(null);
     try {
       await api.updateUser(u.id, { role: nextRole });
+      toast.success("Role Updated", `${u.full_name} is now ${nextRole === "super_admin" ? "S. Admin" : "Admin"}.`);
       await loadUsers();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Role update failed");
+      const msg = err instanceof Error ? err.message : "Role update failed";
+      setError(msg);
+      toast.error("Role Update Failed", msg);
     }
   };
 
@@ -75,9 +87,12 @@ export function UserManageView({ currentUser }: UserManageViewProps) {
     setError(null);
     try {
       await api.deleteUser(u.id);
+      toast.warning("User Deleted", `${u.full_name} was removed from the system.`);
       await loadUsers();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Delete failed");
+      const msg = err instanceof Error ? err.message : "Delete failed";
+      setError(msg);
+      toast.error("Delete Failed", msg);
     }
   };
 
@@ -177,7 +192,7 @@ export function UserManageView({ currentUser }: UserManageViewProps) {
         <div className="overflow-x-auto">
           <table className="w-full text-xs border-collapse">
             <thead>
-              <tr className="bg-[#0f2544] text-white text-left">
+              <tr className="bg-[#1f2937] text-white text-left">
                 <th className="px-4 py-2.5 font-semibold">Name</th>
                 <th className="px-4 py-2.5 font-semibold">Email</th>
                 <th className="px-4 py-2.5 font-semibold">Role</th>
@@ -220,10 +235,8 @@ export function UserManageView({ currentUser }: UserManageViewProps) {
                       </td>
                       <td className="px-4 py-3">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                            u.is_active
-                              ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
-                              : "bg-rose-500/20 text-rose-700 dark:text-rose-300"
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                            u.is_active ? "badge-emerald" : "badge-rose"
                           }`}
                         >
                           {u.is_active ? "Active" : "Disabled"}

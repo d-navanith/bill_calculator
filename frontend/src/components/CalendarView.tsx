@@ -66,10 +66,10 @@ export function CalendarView({
 
   useEffect(() => {
     api
-      .getCalendarMonth(selectedYear, selectedMonth)
+      .getCalendarMonth(selectedYear, selectedMonth, categoryFilter, statusFilter)
       .then((res) => setDaySummary(res.days || {}))
       .catch(() => setDaySummary({}));
-  }, [selectedYear, selectedMonth, bills.length]);
+  }, [selectedYear, selectedMonth, categoryFilter, statusFilter, bills.length]);
 
   const firstWeekday = new Date(selectedYear, selectedMonth - 1, 1).getDay();
   const daysInMonth = new Date(selectedYear, selectedMonth, 0).getDate();
@@ -133,18 +133,19 @@ export function CalendarView({
           </div>
         </div>
 
-        <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-bold text-muted-theme">
+        <div className="grid grid-cols-7 gap-1 sm:gap-1.5 text-center text-[11px] font-bold text-muted-theme">
           {WEEKDAYS.map((w) => (
             <div key={w} className="py-1">
-              {w}
+              <span className="sm:hidden">{w[0]}</span>
+              <span className="hidden sm:inline">{w}</span>
             </div>
           ))}
         </div>
 
-        <div className="grid grid-cols-7 gap-1.5">
+        <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
           {cells.map((dayNum, idx) => {
             if (dayNum === null) {
-              return <div key={`empty-${idx}`} className="h-16 rounded-xl opacity-30" />;
+              return <div key={`empty-${idx}`} className="h-12 sm:h-16 rounded-xl opacity-30" />;
             }
             const iso = `${selectedYear}-${String(selectedMonth).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
             const info = daySummary[iso];
@@ -155,7 +156,7 @@ export function CalendarView({
                 key={iso}
                 type="button"
                 onClick={() => onDaySelect(isSelected ? null : iso)}
-                className={`h-16 rounded-xl p-2 text-left flex flex-col justify-between transition cursor-pointer border ${
+                className={`h-12 sm:h-16 rounded-lg sm:rounded-xl p-1.5 sm:p-2 text-left flex flex-col justify-between transition cursor-pointer border ${
                   isSelected
                     ? "bg-[#84f936] text-[#111827] border-[#4ade80] shadow-sm font-bold"
                     : info
@@ -164,13 +165,13 @@ export function CalendarView({
                 }`}
               >
                 <div className="flex items-center justify-between w-full">
-                  <span className="text-xs font-bold">{dayNum}</span>
+                  <span className="text-[11px] sm:text-xs font-bold">{dayNum}</span>
                   {info && (
                     <span
-                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                      className={`text-[9px] sm:text-[10px] font-bold px-1 sm:px-1.5 py-0.5 rounded-full ${
                         isSelected
                           ? "bg-black/15 text-[#111827]"
-                          : "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                          : "badge-emerald"
                       }`}
                     >
                       {info.count}
@@ -178,7 +179,7 @@ export function CalendarView({
                   )}
                 </div>
                 {info && (
-                  <div className="text-[10px] font-mono truncate opacity-90">
+                  <div className="hidden sm:block text-[10px] font-mono truncate opacity-90">
                     {formatLKR(info.total_lkr)}
                   </div>
                 )}
@@ -197,6 +198,7 @@ export function CalendarView({
         loading={loading}
         selectedYear={selectedYear}
         selectedMonth={selectedMonth}
+        selectedDay={selectedDay}
         categoryFilter={categoryFilter}
         statusFilter={statusFilter}
         searchQuery={searchQuery}

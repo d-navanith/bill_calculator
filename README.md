@@ -1,41 +1,98 @@
-# Bill Calculator & Bill Store System (Sri Lanka — LKR)
+<p align="center">
+  <img src="./frontend/public/logo.png" alt="Bill Calculator Logo" width="280" />
+</p>
 
-An all-in-one **AI-powered Bill Calculator, Digital Bill Store, Web Sheet, and Playwright Automation** system built for Sri Lankan company billing (`LKR`, `Asia/Colombo` UTC+05:30).
+<h1 align="center">HTSK Bill Calculator &amp; Bill Store System (LKR)</h1>
 
-## Features Included (Phase 1 & 2)
-- **Web Sheet (Google Sheets-style UI)**: Top navy header banner, live KPI summary bar (`Total Bills`, `Total Spend`, `Pending Review`, `Verified`, `Paid`, `Top Vendor`), sticky filterable table, inline status & approval dropdowns, editable `Checker`, clickable **Bill File Link**, monthly tabs (`All`, `Jan`–`Dec`), and CSV export.
-- **Automatic Entry Date & Time**: Every bill automatically stamps `entry_timestamp` and `updated_at` in Sri Lanka Standard Time (`Asia/Colombo`).
-- **AI Bill Recognition**: Uses **Google Gemini (`gemini-4-hydrogen`)** via `google-genai` to extract vendor, category, invoice number, bill date, line items, subtotal, tax, and grand total in LKR, with duplicate bill detection and a split-screen verification dialog.
-- **PostgreSQL + Google Drive**:
-  - **PostgreSQL** (`DATABASE_URL`) for structured bills, line items, vendors, and automation runs *(auto-falls back to local SQLite `backend/bill_store.db` if `DATABASE_URL` is not yet set)*.
-  - **Google Drive API v3** for storing uploaded bills in `YYYY/MM-Month/` folders with clickable links *(auto-falls back to local `backend/uploads/` if Drive credentials are not yet set)*.
-- **Bill Calculator & Analytics**: Real-time total cost, tax totals, spend by bill category, company/vendor leaderboard, and monthly cost summary.
-- **Python Playwright Automation**: Extensible Playwright bill fetcher (`backend/app/automation/`) with a ready-to-run **Demo Sri Lanka CEB Electricity Bill** automation plus templates for CEB Care, NWSDB Water, and SLT-Mobitel / Dialog portals.
+<p align="center">
+  <strong>All-in-One Corporate Bill OCR Scanner, Multi-Item Expense Analyzer, Calendar WebSheet &amp; Real-Time Google Sheets Sync for Sri Lanka (LKR · Asia/Colombo)</strong>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Currency-LKR%20(Rs.)-2BB673?style=for-the-badge" alt="Currency LKR" />
+  <img src="https://img.shields.io/badge/Timezone-Asia%2FColombo-3EB8F0?style=for-the-badge" alt="Timezone SLST" />
+  <img src="https://img.shields.io/badge/Frontend-React%2019%20%2B%20TypeScript%20%2B%20Tailwind%20v4-1F2937?style=for-the-badge" alt="Frontend Stack" />
+  <img src="https://img.shields.io/badge/Backend-FastAPI%20%2B%20Node.js%20(MonsterASP)-84F936?style=for-the-badge&labelColor=1F2937" alt="Backend Stack" />
+</p>
 
 ---
 
-## Quick Start (Windows PowerShell)
+## Key Features
 
-### 1. Configure Environment Variables
-Copy `.env.example` to `.env` in `d:\bill_calculator\.env` and fill in your credentials when ready:
-```powershell
-Copy-Item d:\bill_calculator\.env.example d:\bill_calculator\.env
+- **Automatic Multi-Item Bill Scanning (Zero-Config OCR + Optional Gemini AI)**
+  - Automatically reads uploaded receipts (`PNG`, `JPG`, `WebP`, `PDF`) and extracts **Vendor**, **Invoice No**, **Bill Date**, **Category**, **Individual Line Items** (`Description`, `Qty`, `Unit Rate`, `Amount`), **Total Qty**, **Subtotal**, **Tax/VAT**, and **Grand Total (LKR)**.
+  - Built-in browser OCR (`tesseract.js`, lazy-loaded on demand) works out-of-the-box without requiring an API key, with optional Google Gemini AI (`AIza...`) support.
+- **Mobile & Desktop Camera Capture**
+  - Dedicated **`Take Photo`** button beside **`Upload Bill`**: opens a live camera viewfinder on HTTPS/localhost or the native rear camera (`capture="environment"`) on Android/iOS phones.
+- **Itemized Breakdown & Live Bill Math Analysis**
+  - Editable line-item table inside the upload form with automatic **Total Qty** calculation, **Base vs. Line Sum** math verification, **`+ Add Item`**, and **1-click `Sync Totals`**.
+  - Expandable itemized view directly inside the **Calendar WebSheet** table.
+- **Real-Time Automatic Google Sheets Sync**
+  - Every **Add**, **Edit**, and **Delete** automatically updates your **`HTSK Bills`** Google Sheet (`Bill Log`, live KPI formulas, **Summary Dashboard**, and **11 Category Tabs** with clickable `View Bill` hyperlinks).
+  - Includes a 1-minute **Google Apps Script Webhook** setup UI ([google_sheet_autosync_script.gs](./google_sheet_autosync_script.gs)) plus optional Google Service Account support.
+- **Role-Based Access Control (`S. Admin` & `Admin`)**
+  - **`S. Admin` (Super Admin)**: Full access to *Dashboard*, *Update*, *Calendar*, *User Manage*, *Security Alerts*, *History*, and *Settings*.
+  - **`Admin`**: Scoped to *Dashboard*, *Update*, *Calendar*, and personal *Settings* (name, email, profile photo, password).
+- **Enterprise Security & Silent Super Admin Monitoring**
+  - **Silent Security Alerts**: Automatically alerts `S. Admin` (invisible to Admins) on Admin **password changes**, **failed logins**, **bill deletions**, **bill edits (exact before → after diff)**, **profile changes**, and **Google Sheet URL changes**—complete with IP address and browser/OS device info.
+  - **15-Minute Inactivity Auto-Logout**: Automatically signs out idle users after 15 minutes (with a 60-second countdown warning modal and `Stay Logged In` option) and records `AUTO_LOGOUT` in the audit trail.
+  - **Forensic Audit History**: Searchable, filterable by user/action, with **1-click CSV Export**.
+- **Responsive Modern UI & Performance**
+  - Full System / Light / Dark theme (`light-dark()` tokens), `Plus Jakarta Sans` + `JetBrains Mono` typography, responsive mobile navigation drawer, global Toast notifications, code-split lazy views, debounced search, and in-memory DB caching.
+
+---
+
+## Project Structure
+
+```text
+bill_calculator/
+├── frontend/                     # React 19 + Vite + TypeScript + Tailwind CSS v4
+│   ├── public/                   # Brand logo (logo.png) & transparent favicon (favicon.png)
+│   └── src/
+│       ├── api/                  # Typed REST client
+│       ├── components/           # Dashboard, Update, Calendar, WebSheet, SecurityAlerts, History, Users, Settings
+│       └── utils/                # Lazy-loaded Tesseract.js multi-item bill OCR parser
+├── backend/                      # Python FastAPI + SQLAlchemy + PostgreSQL + Playwright automation
+│   └── app/
+│       ├── routers/              # auth_users, bills, categories, analytics, sheets, automation
+│       └── services/             # ai_extractor, bill_service, sheets_sync, drive_storage, auth_service
+├── monsterasp-deploy/            # All-in-One Node.js (Express + iisnode) production bundle for MonsterASP.NET
+│   ├── server.js                 # Full API + PostgreSQL / JSON fallback + Google Sheets Auto-Sync + SPA server
+│   ├── web.config                # IIS / iisnode configuration
+│   └── .env.example              # Environment template
+├── google_sheet_autosync_script.gs  # 1-minute Google Apps Script Web App bridge for live Google Sheets sync
+└── build-monsterasp.ps1          # One-click MonsterASP.NET build & packager script
 ```
-- `DATABASE_URL`: Your PostgreSQL connection string (local Postgres, Supabase, or Neon). Leave blank to test immediately with SQLite.
-- `GEMINI_API_KEY`: Your Google AI Studio key for automatic AI bill scanning.
-- `GOOGLE_DRIVE_CREDENTIALS_FILE` & `GOOGLE_DRIVE_ROOT_FOLDER_ID`: Path to your Google Cloud Service Account JSON and shared Drive folder ID.
 
-### 2. Start the Python Backend (FastAPI + Playwright)
+---
+
+## Quick Start (Local Development)
+
+### 1. Backend (FastAPI + PostgreSQL)
 ```powershell
-cd d:\bill_calculator\backend
-.\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
 ```
-API docs will be available at `http://127.0.0.1:8000/docs`.
 
-### 3. Start the Web Sheet Frontend (React + Vite)
-In a second terminal:
+### 2. Frontend (React + Vite)
 ```powershell
-cd d:\bill_calculator\frontend
+cd frontend
+npm install
 npm run dev
 ```
-Open `http://localhost:5173` in your browser!
+Open **`http://localhost:5173`** in your browser.
+
+---
+
+## Production Deployment (MonsterASP.NET All-in-One)
+
+1. Build the production frontend and package the deployment ZIP:
+   ```powershell
+   .\build-monsterasp.ps1
+   ```
+2. Upload and extract `monsterasp-deploy.zip` into your MonsterASP.NET site's `wwwroot` folder (the packager automatically excludes `data/` and `uploads/` so live bills and settings are preserved on updates).
+3. Configure PostgreSQL in `.env` (or use the built-in persistent JSON store out of the box).
+4. Connect live Google Sheets sync in **Update → Auto-Sync Off · Connect Sheet (1 min)** using [google_sheet_autosync_script.gs](./google_sheet_autosync_script.gs).

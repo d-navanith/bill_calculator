@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   ClipboardCopy,
   ExternalLink,
   FileDown,
@@ -12,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api } from "../api/client";
+import { useToast } from "./ToastProvider";
 import {
   BILL_STATUSES,
   CATEGORY_COLORS,
@@ -25,7 +28,7 @@ import {
 } from "../types/bill";
 
 const MONTHS = [
-  { num: null, label: "All Months" },
+  { num: null, label: "All" },
   { num: 1, label: "Jan" },
   { num: 2, label: "Feb" },
   { num: 3, label: "Mar" },
@@ -48,6 +51,7 @@ interface WebSheetProps {
   loading: boolean;
   selectedYear: number;
   selectedMonth: number | null;
+  selectedDay?: string | null;
   categoryFilter: string;
   statusFilter: string;
   searchQuery: string;
@@ -65,37 +69,37 @@ interface WebSheetProps {
 function statusPillClass(status: string): string {
   switch (status) {
     case "Paid":
-      return "bg-emerald-700 text-white";
+      return "badge-emerald";
     case "Verified":
-      return "bg-sky-700 text-white";
+      return "badge-sky";
     case "Rejected":
-      return "bg-rose-700 text-white";
+      return "badge-rose";
     default:
-      return "bg-amber-600 text-white";
+      return "badge-amber";
   }
 }
 
-function decisionCellClass(decision: string): string {
+function decisionPillClass(decision: string): string {
   switch (decision) {
     case "Approve":
-      return "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-semibold";
+      return "badge-emerald";
     case "Reject":
-      return "bg-rose-500/20 text-rose-700 dark:text-rose-300 font-semibold";
+      return "badge-rose";
     case "Hold":
-      return "bg-amber-500/20 text-amber-700 dark:text-amber-300 font-semibold";
+      return "badge-amber";
     default:
-      return "text-secondary-theme";
+      return "surface-panel text-secondary-theme border theme-border";
   }
 }
 
 export function WebSheet({
   bills,
   categories,
-  analytics,
   sheetStatus,
   loading,
   selectedYear,
   selectedMonth,
+  selectedDay,
   categoryFilter,
   statusFilter,
   searchQuery,
@@ -109,25 +113,24 @@ export function WebSheet({
   onOpenUpload,
   onOpenCategories,
 }: WebSheetProps) {
+  const toast = useToast();
   const [syncing, setSyncing] = useState(false);
   const [copiedFormulas, setCopiedFormulas] = useState(false);
   const [syncNotice, setSyncNotice] = useState<{ ok: boolean; text: string } | null>(null);
-  const [activeFormula, setActiveFormula] = useState<{ cell: string; expr: string }>({
-    cell: "D2",
-    expr: "=SUM(K5:K)",
-  });
+  const [expandedIds, setExpandedIds] = useState<Record<number, boolean>>({});
 
-  const activeMonthLabel =
-    selectedMonth === null
-      ? `ALL MONTHS ${selectedYear}`
-      : `${MONTHS.find((m) => m.num === selectedMonth)?.label.toUpperCase()} ${selectedYear}`;
+  const toggleExpand = (id: number) =>
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
 
-  const kpis = analytics?.kpis;
+  const activeMonthLabel = selectedDay
+    ? selectedDay
+    : selectedMonth === null
+    ? `All Months ${selectedYear}`
+    : `${MONTHS.find((m) => m.num === selectedMonth)?.label} ${selectedYear}`;
+
   const csvUrl = `/api/bills/export/csv?year=${selectedYear}${selectedMonth ? `&month=${selectedMonth}` : ""}`;
   const categoryColorMap = new Map(categories.map((c) => [c.name, c.color]));
 
-  // Live visible-table formula totals
-  const visibleQty = bills.reduce((sum, b) => sum + Number(b.quantity || 0), 0);
   const visibleSubtotal = bills.reduce((sum, b) => sum + Number(b.subtotal || 0), 0);
   const visibleTax = bills.reduce((sum, b) => sum + Number(b.tax_amount || 0), 0);
   const visibleTotal = bills.reduce((sum, b) => sum + Number(b.total_amount || 0), 0);
@@ -137,13 +140,16 @@ export function WebSheet({
     setSyncNotice(null);
     try {
       const res = await api.syncGoogleSheet();
-      if (res.synced) {
-        setSyncNotice({ ok: true, text: res.message || "Synced to Google Sheet with live formulas!" });
-      } else {
-        setSyncNotice({ ok: false, text: res.error || "Could not sync to Google Sheet." });
-      }
+      const msg = res.synced
+        ? res.message || "Synced to Google Sheet!"
+        : res.error || "Could not sync to Google Sheet.";
+      setSyncNotice({ ok: res.synced, text: msg });
+      if (res.synced) toast.success("Google Sheet Synced", msg);
+      else toast.warning("Google Sheet Sync Notice", msg);
     } catch (err) {
-      setSyncNotice({ ok: false, text: err instanceof Error ? err.message : "Sync error" });
+      const msg = err instanceof Error ? err.message : "Sync error";
+      setSyncNotice({ ok: false, text: msg });
+      toast.error("Sync Failed", msg);
     } finally {
       setSyncing(false);
     }
@@ -152,90 +158,105 @@ export function WebSheet({
   const handleCopyFormulas = async () => {
     try {
       const tsv = await api.getFormulasTsv();
-      await navigator.clipboard.writeText(tsv);
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(tsv);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = tsv;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
       setCopiedFormulas(true);
+      toast.success("Formulas Copied!", "Open your Google Sheet, click A1, and press Ctrl+V.");
       setSyncNotice({
         ok: true,
-        text: "Copied entire sheet with live formulas (=SUM, =COUNTIF, =ROW()-4, =I5+J5). Open your Google Sheet, click cell A1, and press Ctrl+V!",
+        text: "Copied sheet with live formulas (=SUM, =COUNTIF, =I5+J5). Open your Google Sheet, click A1, and press Ctrl+V.",
       });
       setTimeout(() => setCopiedFormulas(false), 3000);
     } catch (err) {
-      setSyncNotice({ ok: false, text: err instanceof Error ? err.message : "Copy failed" });
+      const msg = err instanceof Error ? err.message : "Copy failed";
+      setSyncNotice({ ok: false, text: msg });
+      toast.error("Copy Failed", msg);
     }
   };
 
   return (
-    <div className="surface-card shadow-sm rounded-lg overflow-hidden flex flex-col">
-      {/* Row 1: Top Dark Navy Sheet Banner */}
-      <div className="bg-[#0f2544] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
-          <span className="text-sm font-bold tracking-wider uppercase">
-            BILL &amp; EXPENSE LOG — {activeMonthLabel}
-          </span>
-          <span className="text-xs bg-white/15 px-2 py-0.5 rounded font-medium">
-            LKR · Asia/Colombo
+    <div className="surface-card rounded-2xl overflow-hidden flex flex-col shadow-xs">
+      {/* Bar 1: Clean Title + Live Summary + Primary Actions */}
+      <div className="px-4 sm:px-5 py-3.5 surface-panel border-b theme-border flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h3 className="text-sm sm:text-base font-extrabold text-primary-theme">
+            Bill Sheet — {activeMonthLabel}
+          </h3>
+          <span className="px-2.5 py-0.5 rounded-full text-xs font-bold badge-emerald font-mono">
+            {bills.length} {bills.length === 1 ? "bill" : "bills"} · {formatLKR(visibleTotal)}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenUpload}
+            className="inline-flex items-center gap-1.5 btn-lime text-xs px-3.5 py-2 rounded-xl cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Upload Bill
+          </button>
+
           {sheetStatus?.sheet_url && (
             <>
-              <button
-                type="button"
-                disabled={syncing}
-                onClick={handleSyncSheet}
-                className="inline-flex items-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold px-2.5 py-1.5 rounded transition cursor-pointer disabled:opacity-60"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
-                {syncing ? "Syncing..." : "Sync Google Sheet"}
-              </button>
-              <button
-                type="button"
-                onClick={handleCopyFormulas}
-                title="Copy full table with live Google Sheets formulas (=SUM, =COUNTIF, =I5+J5) to paste into A1"
-                className="inline-flex items-center gap-1.5 bg-white/15 hover:bg-white/25 text-white text-xs font-medium px-2.5 py-1.5 rounded transition cursor-pointer"
-              >
-                {copiedFormulas ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
-                {copiedFormulas ? "Copied!" : "Copy w/ Formulas"}
-              </button>
               <a
                 href={sheetStatus.sheet_url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 bg-white/15 hover:bg-white/25 text-white text-xs font-medium px-2.5 py-1.5 rounded transition"
+                className="inline-flex items-center gap-1.5 btn-sky text-xs px-3.5 py-2 rounded-xl"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-300" />
+                <FileSpreadsheet className="w-3.5 h-3.5" />
                 Open Sheet
               </a>
+              <button
+                type="button"
+                disabled={syncing}
+                onClick={handleSyncSheet}
+                title="Sync PostgreSQL bills to Google Sheet"
+                className="inline-flex items-center gap-1.5 surface-card hover:opacity-85 text-xs font-semibold px-3 py-2 rounded-xl cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
+                <span className="hidden sm:inline">{syncing ? "Syncing..." : "Sync"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyFormulas}
+                title="Copy with Google Sheets formulas"
+                className="inline-flex items-center gap-1.5 surface-card hover:opacity-85 text-xs font-semibold px-3 py-2 rounded-xl cursor-pointer"
+              >
+                {copiedFormulas ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+                ) : (
+                  <ClipboardCopy className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden sm:inline">{copiedFormulas ? "Copied!" : "Formulas"}</span>
+              </button>
             </>
           )}
-          <button
-            type="button"
-            onClick={onOpenCategories}
-            className="inline-flex items-center gap-1.5 bg-white/15 hover:bg-white/25 text-white text-xs font-medium px-2.5 py-1.5 rounded transition cursor-pointer"
-          >
-            <Tag className="w-3.5 h-3.5" />
-            Categories
-          </button>
-          <button
-            type="button"
-            onClick={onOpenUpload}
-            className="inline-flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold px-3 py-1.5 rounded transition cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Upload / Add Bill
-          </button>
+
           <a
             href={csvUrl}
-            className="inline-flex items-center gap-1.5 bg-white/15 hover:bg-white/25 text-white text-xs font-medium px-2.5 py-1.5 rounded transition"
+            title="Download CSV"
+            className="inline-flex items-center gap-1.5 surface-card hover:opacity-85 text-xs font-semibold px-3 py-2 rounded-xl"
           >
             <FileDown className="w-3.5 h-3.5" />
-            CSV
+            <span className="hidden sm:inline">CSV</span>
           </a>
         </div>
       </div>
 
-      {/* Sync Notice Banner */}
+      {/* Sync Notification */}
       {syncNotice && (
         <div
           className={`px-4 py-2 text-xs flex items-center justify-between gap-3 border-b theme-border ${
@@ -255,142 +276,39 @@ export function WebSheet({
         </div>
       )}
 
-      {/* Spreadsheet Formula Bar (fx) */}
-      <div className="px-3 py-1.5 surface-card border-b theme-border flex items-center gap-2 text-xs font-mono">
-        <span className="px-2 py-0.5 rounded surface-subtle border theme-border font-bold text-primary-theme min-w-[46px] text-center">
-          {activeFormula.cell}
-        </span>
-        <span className="italic font-serif font-bold text-muted-theme select-none">fx</span>
-        <span className="text-sky-700 dark:text-sky-400 font-semibold truncate">
-          {activeFormula.expr}
-        </span>
-      </div>
-
-      {/* Row 2: Formula-Driven KPI Summary Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 border-b theme-border kpi-strip text-xs">
-        <button
-          type="button"
-          onClick={() => setActiveFormula({ cell: "B2", expr: "=COUNTA(F5:F)" })}
-          className="px-3 py-2 border-r theme-border flex items-center justify-between text-left cursor-pointer hover:opacity-85"
-        >
-          <span className="font-semibold text-secondary-theme">Total Bills</span>
-          <span className="text-sm font-bold text-primary-theme">{kpis?.total_bills ?? bills.length}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveFormula({ cell: "D2", expr: "=SUM(K5:K)" })}
-          className="px-3 py-2 border-r theme-border flex items-center justify-between text-left cursor-pointer hover:opacity-85"
-        >
-          <span className="font-semibold text-secondary-theme">Total Spend</span>
-          <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
-            {formatLKR(kpis?.total_spend_lkr ?? 0)}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveFormula({ cell: "J2", expr: '=COUNTIF(L5:L,"Pending Review")' })}
-          className="px-3 py-2 border-r theme-border flex items-center justify-between text-left cursor-pointer hover:opacity-85"
-        >
-          <span className="font-semibold text-secondary-theme">Pending Review</span>
-          <span className="text-sm font-bold text-amber-600 dark:text-amber-400">
-            {kpis?.pending_review ?? 0}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveFormula({ cell: "L2", expr: '=COUNTIF(L5:L,"Verified")' })}
-          className="px-3 py-2 border-r theme-border flex items-center justify-between text-left cursor-pointer hover:opacity-85"
-        >
-          <span className="font-semibold text-secondary-theme">Verified</span>
-          <span className="text-sm font-bold text-sky-600 dark:text-sky-400">
-            {kpis?.verified ?? 0}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveFormula({ cell: "N2", expr: '=COUNTIF(L5:L,"Paid")' })}
-          className="px-3 py-2 border-r theme-border flex items-center justify-between text-left cursor-pointer hover:opacity-85"
-        >
-          <span className="font-semibold text-secondary-theme">Paid</span>
-          <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
-            {kpis?.paid ?? 0}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveFormula({ cell: "H2", expr: "=IFERROR(AVERAGE(K5:K),0)" })}
-          className="px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer hover:opacity-85"
-        >
-          <span className="font-semibold text-secondary-theme shrink-0">Top Vendor</span>
-          <span className="font-bold text-primary-theme truncate" title={kpis?.top_vendor ?? "—"}>
-            {kpis?.top_vendor ?? "—"}
-          </span>
-        </button>
-      </div>
-
-      {/* Quick Category Selector Chips */}
-      <div className="px-3 py-2 surface-subtle border-b theme-border flex items-center gap-1.5 overflow-x-auto text-xs">
-        <span className="text-[11px] font-semibold text-muted-theme uppercase tracking-wide mr-1 shrink-0">
-          Category:
-        </span>
-        <button
-          type="button"
-          onClick={() => onCategoryChange("All")}
-          className={`px-2.5 py-1 rounded-full font-semibold transition whitespace-nowrap cursor-pointer border ${
-            categoryFilter === "All"
-              ? "bg-[#0f2544] text-white border-[#0f2544]"
-              : "theme-input hover:opacity-80"
-          }`}
-        >
-          All Categories
-        </button>
-        {categories.map((cat) => {
-          const active = categoryFilter === cat.name;
-          const dot = CATEGORY_COLORS[cat.color]?.dot ?? "bg-slate-500";
-          return (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => onCategoryChange(cat.name)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium transition whitespace-nowrap cursor-pointer border ${
-                active
-                  ? "bg-[#0f2544] text-white border-[#0f2544]"
-                  : "theme-input hover:opacity-85"
-              }`}
-            >
-              <span className={`w-2 h-2 rounded-full ${dot}`} />
-              {cat.name}
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={onOpenCategories}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-semibold text-sky-600 dark:text-sky-400 hover:underline whitespace-nowrap cursor-pointer ml-1"
-        >
-          <Plus className="w-3 h-3" /> New Category
-        </button>
-      </div>
-
-      {/* Search & Status Filter Toolbar */}
-      <div className="px-3 py-2 surface-subtle border-b theme-border flex flex-wrap items-center gap-2 text-xs">
-        <div className="relative flex-1 min-w-[200px] max-w-xs">
-          <Search className="w-3.5 h-3.5 text-muted-theme absolute left-2.5 top-1/2 -translate-y-1/2" />
+      {/* Bar 2: Single Unified Search + Category + Status + Year Filter Bar */}
+      <div className="px-4 sm:px-5 py-3 border-b theme-border flex flex-wrap items-center gap-2.5 text-xs">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="w-4 h-4 text-muted-theme absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="search"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search vendor, invoice, item, checker..."
             aria-label="Search bills"
-            className="w-full pl-8 pr-3 py-1.5 theme-input rounded focus:outline-none focus:ring-2 focus:ring-sky-500"
+            className="w-full pl-9 pr-3 py-2 rounded-xl soft-input"
           />
         </div>
+
+        <select
+          aria-label="Filter by category"
+          value={categoryFilter}
+          onChange={(e) => onCategoryChange(e.target.value)}
+          className="px-3 py-2 rounded-xl soft-input font-semibold"
+        >
+          <option value="All">All Categories</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.name}>
+              {c.name}
+            </option>
+          ))}
+        </select>
 
         <select
           aria-label="Filter by status"
           value={statusFilter}
           onChange={(e) => onStatusChange(e.target.value)}
-          className="px-2.5 py-1.5 theme-input rounded focus:outline-none focus:ring-2 focus:ring-sky-500"
+          className="px-3 py-2 rounded-xl soft-input font-semibold"
         >
           <option value="All">All Statuses</option>
           {BILL_STATUSES.map((s) => (
@@ -404,288 +322,391 @@ export function WebSheet({
           aria-label="Select year"
           value={selectedYear}
           onChange={(e) => onYearChange(Number(e.target.value))}
-          className="px-2.5 py-1.5 theme-input rounded focus:outline-none focus:ring-2 focus:ring-sky-500"
+          className="px-3 py-2 rounded-xl soft-input font-semibold"
         >
           {[2024, 2025, 2026, 2027].map((y) => (
             <option key={y} value={y}>
-              Year: {y}
+              {y}
             </option>
           ))}
         </select>
+
+        {(categoryFilter !== "All" || statusFilter !== "All" || searchQuery.trim() !== "") && (
+          <button
+            type="button"
+            onClick={() => {
+              onCategoryChange("All");
+              onStatusChange("All");
+              onSearchChange("");
+            }}
+            className="px-3 py-2 rounded-xl btn-peach text-xs cursor-pointer"
+          >
+            Clear Filters
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={onOpenCategories}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl surface-panel hover:opacity-85 font-semibold text-primary-theme cursor-pointer"
+        >
+          <Tag className="w-3.5 h-3.5 text-emerald-500" />
+          Manage Categories
+        </button>
       </div>
 
-      {/* Main Scrollable Web Sheet Table */}
+      {/* Mobile Card List (< md) */}
+      <div className="md:hidden divide-y theme-divider">
+        {loading ? (
+          <div className="py-10 text-center text-xs text-muted-theme">Loading bills...</div>
+        ) : bills.length === 0 ? (
+          <div className="py-12 px-4 text-center space-y-2">
+            <p className="text-sm font-bold text-primary-theme">
+              No bills found for {activeMonthLabel}
+            </p>
+            <p className="text-xs text-muted-theme">
+              Click <strong>Upload Bill</strong> or pick another month tab below.
+            </p>
+          </div>
+        ) : (
+          bills.map((bill) => {
+            const dot =
+              CATEGORY_COLORS[categoryColorMap.get(bill.category) ?? "slate"]?.dot ??
+              "bg-slate-500";
+            return (
+              <div key={bill.id} className="p-4 space-y-3 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-sm text-primary-theme">{bill.vendor_name}</div>
+                    <div className="text-muted-theme">
+                      {bill.invoice_number || "No Invoice #"} · {bill.bill_date || "—"}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-mono font-extrabold text-sm text-emerald-600 dark:text-emerald-400">
+                      {formatLKR(bill.total_amount)}
+                    </div>
+                    <div className="text-[10px] font-mono text-muted-theme">
+                      Tax: {formatLKR(bill.tax_amount)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-secondary-theme">{bill.item_summary || "—"}</div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full surface-panel font-semibold">
+                    <span className={`w-2 h-2 rounded-full ${dot}`} />
+                    {bill.category}
+                  </span>
+                  <select
+                    aria-label={`Status for bill ${bill.id}`}
+                    value={bill.status}
+                    onChange={(e) => onInlineUpdate(bill.id, { status: e.target.value })}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer ${statusPillClass(bill.status)}`}
+                  >
+                    {BILL_STATUSES.map((s) => (
+                      <option key={s} value={s} className="bg-white text-slate-900">
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                  {bill.file_url && (
+                    <a
+                      href={bill.file_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full btn-sky text-[11px]"
+                    >
+                      <ExternalLink className="w-3 h-3" /> View Bill
+                    </a>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Desktop Clean, Spacious Table (md+) */}
       <div
         tabIndex={0}
         role="region"
-        aria-label="Company Bill Log Web Sheet"
-        className="sheet-wrapper"
+        aria-label="Company Bill Table"
+        className="hidden md:block overflow-x-auto"
       >
-        <table className="sheet-table text-xs border-collapse">
+        <table className="w-full text-xs border-collapse">
           <thead>
-            <tr className="bg-[#0f2544] text-white text-left">
-              <th className="px-2.5 py-2.5 border-r border-slate-600 font-semibold w-10 text-center">No</th>
-              <th className="px-2.5 py-2.5 border-r border-slate-600 font-semibold whitespace-nowrap">
-                Entry Date &amp; Time
-              </th>
-              <th className="px-2.5 py-2.5 border-r border-slate-600 font-semibold whitespace-nowrap">
-                Bill Date
-              </th>
-              <th className="px-2.5 py-2.5 border-r border-slate-600 font-semibold whitespace-nowrap">
-                Invoice / Bill No
-              </th>
-              <th className="px-2.5 py-2.5 border-r border-slate-600 font-semibold whitespace-nowrap">
-                Category
-              </th>
-              <th className="px-2.5 py-2.5 border-r border-slate-600 font-semibold whitespace-nowrap">
-                Vendor / Company
-              </th>
-              <th className="px-2.5 py-2.5 border-r border-slate-600 font-semibold whitespace-nowrap">
-                Item / Description
-              </th>
-              <th className="px-2.5 py-2.5 border-r border-slate-600 font-semibold text-center">Qty</th>
-              <th className="px-2.5 py-2.5 border-r border-slate-600 font-semibold text-right whitespace-nowrap">
-                Subtotal (LKR)
-              </th>
-              <th className="px-2.5 py-2.5 border-r border-slate-600 font-semibold text-right whitespace-nowrap">
-                Tax (LKR)
-              </th>
-              <th className="px-2.5 py-2.5 border-r border-slate-600 font-semibold text-right whitespace-nowrap">
+            <tr className="bg-[#1f2937] text-white text-left">
+              <th className="px-4 py-3 font-semibold w-10 text-center">#</th>
+              <th className="px-4 py-3 font-semibold whitespace-nowrap">Date &amp; Entry</th>
+              <th className="px-4 py-3 font-semibold whitespace-nowrap">Vendor &amp; Invoice</th>
+              <th className="px-4 py-3 font-semibold whitespace-nowrap">Category</th>
+              <th className="px-4 py-3 font-semibold">Item / Description</th>
+              <th className="px-4 py-3 font-semibold text-right whitespace-nowrap">
                 Total Cost (LKR)
               </th>
-              <th className="px-2.5 py-2.5 border-r border-slate-600 font-semibold whitespace-nowrap">
-                Status
-              </th>
-              <th className="px-2.5 py-2.5 border-r border-slate-600 font-semibold whitespace-nowrap">
-                Bill File Link
-              </th>
-              <th className="px-2.5 py-2.5 border-r border-slate-600 font-semibold whitespace-nowrap">
-                Checker
-              </th>
-              <th className="px-2.5 py-2.5 border-r border-slate-600 font-semibold whitespace-nowrap">
-                Decision
-              </th>
-              <th className="px-2 py-2.5 font-semibold text-center">Del</th>
+              <th className="px-4 py-3 font-semibold whitespace-nowrap">Status</th>
+              <th className="px-4 py-3 font-semibold whitespace-nowrap">Decision &amp; Checker</th>
+              <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">Bill</th>
             </tr>
           </thead>
 
           <tbody className="divide-y theme-divider">
             {loading ? (
               <tr>
-                <td colSpan={16} className="py-12 text-center text-muted-theme">
-                  Loading bill sheet...
+                <td colSpan={9} className="py-12 text-center text-muted-theme">
+                  Loading bills...
                 </td>
               </tr>
             ) : bills.length === 0 ? (
               <tr>
-                <td colSpan={16} className="py-14 text-center text-muted-theme">
-                  <p className="font-medium text-primary-theme mb-1">
-                    No bills recorded for this filter yet.
-                  </p>
-                  <p className="text-xs">
-                    Click <strong>Upload / Add Bill</strong> above or run the{" "}
-                    <strong>Playwright Automation</strong> tab to add bills automatically.
-                  </p>
+                <td colSpan={9} className="py-14 text-center">
+                  <div className="space-y-1.5">
+                    <p className="text-sm font-bold text-primary-theme">
+                      No bills found for {activeMonthLabel}
+                    </p>
+                    <p className="text-xs text-muted-theme">
+                      Click <strong>+ Upload Bill</strong> above or switch to <strong>All</strong> in
+                      the month tabs below.
+                    </p>
+                  </div>
                 </td>
               </tr>
             ) : (
               bills.map((bill, index) => {
-                const rowNum = index + 5;
                 const catColor = categoryColorMap.get(bill.category) ?? "slate";
                 const dot = CATEGORY_COLORS[catColor]?.dot ?? "bg-slate-500";
+                const hasItems = Array.isArray(bill.line_items) && bill.line_items.length > 0;
+                const isExpanded = Boolean(expandedIds[bill.id]);
                 return (
-                  <tr key={bill.id} className="transition-colors">
-                    <th
-                      scope="row"
-                      onClick={() => setActiveFormula({ cell: `A${rowNum}`, expr: "=ROW()-4" })}
-                      className="px-2.5 py-2 border-r theme-divider font-semibold text-muted-theme text-center cursor-pointer"
-                    >
+                  <Fragment key={bill.id}>
+                    <tr className="hover:bg-emerald-500/5 transition-colors">
+                    <td className="px-4 py-3.5 text-center font-semibold text-muted-theme">
                       {index + 1}
-                    </th>
-                    <td className="px-2.5 py-2 border-r theme-divider whitespace-nowrap font-mono text-[11px] text-muted-theme">
-                      {formatSLST(bill.entry_timestamp)}
                     </td>
-                    <td className="px-2.5 py-2 border-r theme-divider whitespace-nowrap text-secondary-theme">
-                      {bill.bill_date || "—"}
+
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      <div className="font-bold text-primary-theme">{bill.bill_date || "—"}</div>
+                      <div className="text-[10px] font-mono text-muted-theme mt-0.5">
+                        {formatSLST(bill.entry_timestamp)}
+                      </div>
                     </td>
-                    <td className="px-2.5 py-2 border-r theme-divider whitespace-nowrap font-mono text-primary-theme">
-                      {bill.invoice_number || "—"}
+
+                    <td className="px-4 py-3.5">
+                      <div className="font-bold text-primary-theme whitespace-nowrap">
+                        {bill.vendor_name}
+                      </div>
+                      <div className="text-[11px] font-mono text-muted-theme mt-0.5">
+                        {bill.invoice_number ? `#${bill.invoice_number}` : "No Invoice #"}
+                      </div>
                     </td>
-                    <td className="px-2 py-1.5 border-r theme-divider whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <span className={`w-2 h-2 rounded-full shrink-0 ${dot}`} />
+
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg surface-panel border theme-border">
+                        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dot}`} />
                         <select
                           aria-label={`Category for bill ${bill.id}`}
                           value={bill.category}
                           onChange={(e) => onInlineUpdate(bill.id, { category: e.target.value })}
-                          className="theme-input px-1.5 py-0.5 rounded text-[11px] font-medium cursor-pointer outline-none"
+                          className="bg-transparent text-xs font-semibold text-primary-theme cursor-pointer outline-none"
                         >
                           {categories.map((c) => (
-                            <option key={c.id} value={c.name}>
+                            <option key={c.id} value={c.name} className="bg-white text-slate-900">
                               {c.name}
                             </option>
                           ))}
                           {!categoryColorMap.has(bill.category) && (
-                            <option value={bill.category}>{bill.category}</option>
+                            <option value={bill.category} className="bg-white text-slate-900">
+                              {bill.category}
+                            </option>
                           )}
                         </select>
                       </div>
                     </td>
-                    <td className="px-2.5 py-2 border-r theme-divider font-semibold text-primary-theme whitespace-nowrap">
-                      {bill.vendor_name}
+
+                    <td className="px-4 py-3.5 max-w-[280px]">
+                      <div
+                        className="text-secondary-theme leading-snug line-clamp-2"
+                        title={bill.item_summary}
+                      >
+                        {bill.item_summary || "—"}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full surface-panel text-muted-theme">
+                          Total Qty: {bill.quantity}
+                        </span>
+                        {hasItems && (
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(bill.id)}
+                            className="inline-flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full badge-sky cursor-pointer hover:opacity-85"
+                          >
+                            {bill.line_items.length} {bill.line_items.length === 1 ? "item" : "items"}
+                            {isExpanded ? (
+                              <ChevronUp className="w-3 h-3" />
+                            ) : (
+                              <ChevronDown className="w-3 h-3" />
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </td>
-                    <td
-                      className="px-2.5 py-2 border-r theme-divider max-w-[240px] truncate text-secondary-theme"
-                      title={bill.item_summary}
-                    >
-                      {bill.item_summary || "—"}
+
+                    <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                      <div className="font-mono font-extrabold text-sm text-primary-theme">
+                        {formatLKR(bill.total_amount)}
+                      </div>
+                      <div className="text-[10px] font-mono text-muted-theme mt-0.5">
+                        Sub {Number(bill.subtotal).toLocaleString("en-LK", { minimumFractionDigits: 2 })} ·
+                        Tax {Number(bill.tax_amount).toLocaleString("en-LK", { minimumFractionDigits: 2 })}
+                      </div>
                     </td>
-                    <td className="px-2.5 py-2 border-r theme-divider text-center text-secondary-theme">
-                      {bill.quantity}
-                    </td>
-                    <td className="px-2.5 py-2 border-r theme-divider text-right font-mono whitespace-nowrap text-secondary-theme">
-                      {Number(bill.subtotal).toLocaleString("en-LK", { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="px-2.5 py-2 border-r theme-divider text-right font-mono whitespace-nowrap text-muted-theme">
-                      {Number(bill.tax_amount).toLocaleString("en-LK", { minimumFractionDigits: 2 })}
-                    </td>
-                    <td
-                      onClick={() =>
-                        setActiveFormula({ cell: `K${rowNum}`, expr: `=I${rowNum}+J${rowNum}` })
-                      }
-                      title={`Formula: =I${rowNum}+J${rowNum}`}
-                      className="px-2.5 py-2 border-r theme-divider text-right font-mono font-bold whitespace-nowrap text-primary-theme cursor-pointer"
-                    >
-                      {Number(bill.total_amount).toLocaleString("en-LK", { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="px-2 py-1.5 border-r theme-divider whitespace-nowrap">
+
+                    <td className="px-4 py-3.5 whitespace-nowrap">
                       <select
                         aria-label={`Status for bill ${bill.id}`}
                         value={bill.status}
                         onChange={(e) => onInlineUpdate(bill.id, { status: e.target.value })}
-                        className={`px-2 py-1 rounded text-[11px] font-semibold cursor-pointer ${statusPillClass(bill.status)}`}
+                        className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold cursor-pointer outline-none ${statusPillClass(bill.status)}`}
                       >
                         {BILL_STATUSES.map((s) => (
-                          <option key={s} value={s} className="bg-slate-900 text-white">
+                          <option key={s} value={s} className="bg-white text-slate-900">
                             {s}
                           </option>
                         ))}
                       </select>
                     </td>
-                    <td className="px-2.5 py-2 border-r theme-divider whitespace-nowrap">
-                      {bill.file_url ? (
-                        <a
-                          href={bill.file_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 hover:underline font-medium"
+
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      <div className="flex flex-col gap-1">
+                        <select
+                          aria-label={`Decision for bill ${bill.id}`}
+                          value={bill.decision}
+                          onChange={(e) => onInlineUpdate(bill.id, { decision: e.target.value })}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer outline-none w-fit ${decisionPillClass(bill.decision)}`}
                         >
-                          <ExternalLink className="w-3 h-3" />
-                          {bill.storage_provider === "google_drive" ? "Drive Bill" : "View Bill"}
-                        </a>
-                      ) : (
-                        <span className="text-muted-theme">No file</span>
-                      )}
+                          {DECISION_OPTIONS.map((d) => (
+                            <option key={d} value={d} className="bg-white text-slate-900">
+                              {d}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          defaultValue={bill.checker}
+                          aria-label={`Checker for bill ${bill.id}`}
+                          onBlur={(e) => {
+                            const val = e.target.value.trim();
+                            if (val && val !== bill.checker) {
+                              onInlineUpdate(bill.id, { checker: val });
+                            }
+                          }}
+                          className="w-24 text-[11px] text-muted-theme bg-transparent focus:soft-input px-1 rounded outline-none"
+                        />
+                      </div>
                     </td>
-                    <td className="px-2 py-1.5 border-r theme-divider whitespace-nowrap">
-                      <input
-                        type="text"
-                        defaultValue={bill.checker}
-                        aria-label={`Checker for bill ${bill.id}`}
-                        onBlur={(e) => {
-                          const val = e.target.value.trim();
-                          if (val && val !== bill.checker) {
-                            onInlineUpdate(bill.id, { checker: val });
-                          }
-                        }}
-                        className="w-28 px-1.5 py-0.5 text-xs bg-transparent focus:theme-input border border-transparent focus:border-sky-400 rounded outline-none text-primary-theme"
-                      />
-                    </td>
-                    <td
-                      className={`px-2 py-1.5 border-r theme-divider whitespace-nowrap ${decisionCellClass(bill.decision)}`}
-                    >
-                      <select
-                        aria-label={`Decision for bill ${bill.id}`}
-                        value={bill.decision}
-                        onChange={(e) => onInlineUpdate(bill.id, { decision: e.target.value })}
-                        className="bg-transparent text-xs font-semibold cursor-pointer outline-none"
-                      >
-                        {DECISION_OPTIONS.map((d) => (
-                          <option key={d} value={d} className="bg-slate-900 text-white">
-                            {d}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="px-2 py-1.5 text-center">
-                      <button
-                        type="button"
-                        title="Delete bill"
-                        onClick={() => onDelete(bill.id)}
-                        className="text-muted-theme hover:text-rose-500 p-1 rounded cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+
+                    <td className="px-4 py-3.5 whitespace-nowrap text-center">
+                      <div className="inline-flex items-center gap-1.5">
+                        {bill.file_url ? (
+                          <a
+                            href={bill.file_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg btn-sky text-[11px]"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            View
+                          </a>
+                        ) : (
+                          <span className="text-muted-theme text-[11px]">—</span>
+                        )}
+                        <button
+                          type="button"
+                          title="Delete bill"
+                          onClick={() => onDelete(bill.id)}
+                          className="p-1.5 rounded-lg text-muted-theme hover:text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
+                  {hasItems && isExpanded && (
+                    <tr className="surface-panel">
+                      <td colSpan={9} className="px-6 py-3">
+                        <div className="surface-card rounded-xl p-3 border theme-border">
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="text-[11px] font-bold text-primary-theme">
+                              Itemized Breakdown — {bill.vendor_name} ({bill.line_items.length} items · Total Qty: {bill.quantity})
+                            </span>
+                            <span className="text-[11px] font-mono text-muted-theme">
+                              Sub {formatLKR(bill.subtotal)} + Tax {formatLKR(bill.tax_amount)} = {formatLKR(bill.total_amount)}
+                            </span>
+                          </div>
+                          <table className="w-full text-[11px] border-collapse">
+                            <thead>
+                              <tr className="text-left text-muted-theme border-b theme-border">
+                                <th className="py-1.5 pr-3 font-semibold">#</th>
+                                <th className="py-1.5 pr-3 font-semibold">Item / Description</th>
+                                <th className="py-1.5 px-3 font-semibold text-right">Qty</th>
+                                <th className="py-1.5 px-3 font-semibold text-right">Rate (LKR)</th>
+                                <th className="py-1.5 pl-3 font-semibold text-right">Amount (LKR)</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y theme-divider">
+                              {bill.line_items.map((it, i) => (
+                                <tr key={i}>
+                                  <td className="py-1.5 pr-3 text-muted-theme font-mono">{i + 1}</td>
+                                  <td className="py-1.5 pr-3 font-semibold text-primary-theme">{it.description}</td>
+                                  <td className="py-1.5 px-3 text-right font-mono text-secondary-theme">{it.quantity}</td>
+                                  <td className="py-1.5 px-3 text-right font-mono text-secondary-theme">
+                                    {Number(it.unit_price).toLocaleString("en-LK", { minimumFractionDigits: 2 })}
+                                  </td>
+                                  <td className="py-1.5 pl-3 text-right font-mono font-bold text-primary-theme">
+                                    {formatLKR(it.line_total)}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })
             )}
           </tbody>
 
-          {/* Live Formula Totals Footer Row */}
           {bills.length > 0 && (
             <tfoot>
-              <tr className="kpi-strip border-t-2 theme-border font-bold text-primary-theme">
-                <td colSpan={7} className="px-3 py-2 border-r theme-border text-right uppercase text-[11px]">
-                  Sheet Formula Totals ({bills.length} rows)
-                </td>
+              <tr className="badge-emerald border-t-2 border-[#2bb673]">
                 <td
-                  onClick={() =>
-                    setActiveFormula({ cell: `H${bills.length + 5}`, expr: `=SUM(H5:H${bills.length + 4})` })
-                  }
-                  className="px-2.5 py-2 border-r theme-border text-center font-mono cursor-pointer"
+                  colSpan={5}
+                  className="px-4 py-4 text-right font-extrabold uppercase tracking-wider text-xs"
                 >
-                  {visibleQty}
+                  Grand Total ({bills.length} {bills.length === 1 ? "Bill" : "Bills"})
                 </td>
-                <td
-                  onClick={() =>
-                    setActiveFormula({ cell: `I${bills.length + 5}`, expr: `=SUM(I5:I${bills.length + 4})` })
-                  }
-                  className="px-2.5 py-2 border-r theme-border text-right font-mono whitespace-nowrap cursor-pointer"
-                >
-                  {visibleSubtotal.toLocaleString("en-LK", { minimumFractionDigits: 2 })}
+                <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                  <div className="inline-block px-3.5 py-1.5 rounded-xl btn-lime font-mono font-extrabold text-base shadow-xs">
+                    {formatLKR(visibleTotal)}
+                  </div>
+                  <div className="text-[11px] font-mono font-semibold mt-1 opacity-90">
+                    Sub {formatLKR(visibleSubtotal)} · Tax {formatLKR(visibleTax)}
+                  </div>
                 </td>
-                <td
-                  onClick={() =>
-                    setActiveFormula({ cell: `J${bills.length + 5}`, expr: `=SUM(J5:J${bills.length + 4})` })
-                  }
-                  className="px-2.5 py-2 border-r theme-border text-right font-mono whitespace-nowrap cursor-pointer"
-                >
-                  {visibleTax.toLocaleString("en-LK", { minimumFractionDigits: 2 })}
-                </td>
-                <td
-                  onClick={() =>
-                    setActiveFormula({ cell: `K${bills.length + 5}`, expr: `=SUM(K5:K${bills.length + 4})` })
-                  }
-                  className="px-2.5 py-2 border-r theme-border text-right font-mono whitespace-nowrap text-emerald-700 dark:text-emerald-400 cursor-pointer"
-                >
-                  {formatLKR(visibleTotal)}
-                </td>
-                <td colSpan={5} className="px-3 py-2 text-[11px] font-normal text-muted-theme">
-                  Click any total cell or KPI to inspect its Google Sheets formula in the fx bar
-                </td>
+                <td colSpan={3} />
               </tr>
             </tfoot>
           )}
         </table>
       </div>
 
-      {/* Bottom Sheet Tabs */}
-      <div
-        className="border-t theme-border px-2 py-1 flex items-center gap-1 overflow-x-auto"
-        style={{ backgroundColor: "var(--bg-tab-bar)" }}
-      >
+      {/* Bottom Month Switcher Pills */}
+      <div className="surface-panel border-t theme-border px-3 py-2 flex items-center gap-1.5 overflow-x-auto">
         {MONTHS.map((m) => {
           const active = selectedMonth === m.num;
           return (
@@ -693,10 +714,10 @@ export function WebSheet({
               key={m.label}
               type="button"
               onClick={() => onMonthChange(m.num)}
-              className={`px-3 py-1 text-xs font-semibold rounded-t border transition whitespace-nowrap cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition whitespace-nowrap cursor-pointer ${
                 active
-                  ? "surface-card border-b-transparent shadow-xs"
-                  : "text-secondary-theme border-transparent hover:opacity-80"
+                  ? "bg-[#2bb673] text-white shadow-xs"
+                  : "text-secondary-theme hover:bg-black/5 dark:hover:bg-white/5"
               }`}
             >
               {m.label}

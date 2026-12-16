@@ -3,6 +3,7 @@ export interface UserAccount {
   full_name: string;
   email: string;
   role: "super_admin" | "admin";
+  avatar_url: string | null;
   is_active: boolean;
   created_at: string;
   last_login_at: string | null;
@@ -17,6 +18,22 @@ export interface AuditLogItem {
   action: string;
   entity: string;
   details: string;
+}
+
+export interface SecurityAlertItem {
+  id: number;
+  created_at: string;
+  severity: "critical" | "high" | "medium" | "info" | string;
+  event_type: string;
+  actor_id: number | null;
+  actor_name: string;
+  actor_email: string;
+  actor_role: string;
+  title: string;
+  details: string;
+  ip_address: string;
+  user_agent: string;
+  is_read: boolean;
 }
 
 export interface CalendarDayInfo {

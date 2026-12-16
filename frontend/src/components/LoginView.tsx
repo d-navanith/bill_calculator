@@ -1,15 +1,19 @@
 import { useState } from "react";
-import { Lock, Mail, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { api, setStoredToken } from "../api/client";
 import type { UserAccount } from "../types/bill";
+import { useToast } from "./ToastProvider";
 
 interface LoginViewProps {
   onLogin: (user: UserAccount) => void;
+  sessionNotice?: string | null;
 }
 
-export function LoginView({ onLogin }: LoginViewProps) {
-  const [email, setEmail] = useState("superadmin@htsk.lk");
+export function LoginView({ onLogin, sessionNotice }: LoginViewProps) {
+  const toast = useToast();
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -20,31 +24,39 @@ export function LoginView({ onLogin }: LoginViewProps) {
     try {
       const res = await api.login(email, password);
       setStoredToken(res.access_token);
+      toast.success("Welcome back!", `Signed in as ${res.user.full_name}`);
       onLogin(res.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Login failed");
+      const msg = err instanceof Error ? err.message : "Login failed";
+      setError(msg);
+      toast.error("Sign In Failed", msg);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen chrome-bar flex items-center justify-center p-4">
-      <div className="surface-card w-full max-w-md rounded-2xl shadow-lg p-8 space-y-6">
-        <div className="text-center space-y-1">
-          <h1
-            className="text-3xl font-extrabold tracking-tight"
-            style={{ color: "var(--brand-emerald)" }}
-          >
-            Bill Calculator
-          </h1>
+    <div className="min-h-dvh chrome-bar flex items-center justify-center p-4">
+      <div className="surface-card w-full max-w-md rounded-2xl shadow-lg p-6 sm:p-8 space-y-6">
+        <div className="flex flex-col items-center text-center space-y-2">
+          <img
+            src="/logo.png"
+            alt="Bill Calculator"
+            className="h-14 sm:h-16 w-auto object-contain"
+          />
           <p className="text-xs text-muted-theme">
             HTSK Company Bill Store &amp; Expense Automation (LKR)
           </p>
         </div>
 
+        {sessionNotice && !error && (
+          <div className="badge-amber px-3.5 py-2.5 rounded-lg text-xs font-semibold">
+            {sessionNotice}
+          </div>
+        )}
+
         {error && (
-          <div className="bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300 px-3.5 py-2.5 rounded-lg text-xs font-medium">
+          <div className="badge-rose px-3.5 py-2.5 rounded-lg text-xs font-semibold">
             {error}
           </div>
         )}
@@ -59,6 +71,7 @@ export function LoginView({ onLogin }: LoginViewProps) {
               <input
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Enter your email"
@@ -74,13 +87,22 @@ export function LoginView({ onLogin }: LoginViewProps) {
             <div className="relative">
               <Lock className="w-4 h-4 text-muted-theme absolute left-3 top-1/2 -translate-y-1/2" />
               <input
-                type="password"
+                type={showPassword ? "text" : "password"}
                 required
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
-                className="w-full pl-9 pr-3 py-2.5 rounded-xl soft-input text-sm"
+                className="w-full pl-9 pr-10 py-2.5 rounded-xl soft-input text-sm"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-theme hover:text-primary-theme transition cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 
@@ -93,40 +115,8 @@ export function LoginView({ onLogin }: LoginViewProps) {
           </button>
         </form>
 
-        {/* Quick Fill Demo Accounts */}
-        <div className="pt-4 border-t theme-divider space-y-2">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-theme">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-            Default Accounts (click to fill):
-          </div>
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                setEmail("superadmin@htsk.lk");
-                setPassword("SuperAdmin@123");
-              }}
-              className="px-3 py-2 rounded-lg surface-panel hover:opacity-85 text-left cursor-pointer"
-            >
-              <div className="font-bold text-primary-theme">S. Admin</div>
-              <div className="text-[10px] text-muted-theme truncate">superadmin@htsk.lk</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setEmail("terance@htsk.lk");
-                setPassword("Admin@123");
-              }}
-              className="px-3 py-2 rounded-lg surface-panel hover:opacity-85 text-left cursor-pointer"
-            >
-              <div className="font-bold text-primary-theme">Terance (Admin)</div>
-              <div className="text-[10px] text-muted-theme truncate">terance@htsk.lk</div>
-            </button>
-          </div>
-        </div>
-
         <div
-          className="text-center text-xs font-bold tracking-wider pt-1"
+          className="text-center text-xs font-bold tracking-wider pt-2 border-t theme-divider"
           style={{ color: "var(--brand-teal)" }}
         >
           B 1.0.0 - ALPHA

@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from sqlalchemy import text
 
 from .config import settings
 from .database import Base, SessionLocal, engine
@@ -10,6 +11,12 @@ from .services.category_service import seed_default_categories
 
 # Create tables on startup (PostgreSQL or SQLite dev fallback)
 Base.metadata.create_all(bind=engine)
+with engine.begin() as _conn:
+    try:
+        if settings.is_postgres:
+            _conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url VARCHAR(500)"))
+    except Exception:
+        pass
 with SessionLocal() as _db:
     seed_default_categories(_db)
     seed_default_users(_db)

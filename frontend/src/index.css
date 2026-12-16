@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
 :root {
   color-scheme: light dark;
 
@@ -44,10 +49,26 @@
   accent-color: #2bb673;
 }
 
+html,
 body {
   background-color: var(--bg-app);
   color: var(--text-primary);
-  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+select,
+textarea,
+table {
+  font-family: inherit;
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .chrome-bar {
@@ -114,6 +135,35 @@ body {
   color: var(--text-muted);
 }
 
+/* High-Contrast Semantic Badges (follows Light / Dark / System theme accurately) */
+.badge-emerald {
+  background-color: light-dark(#dcfce7, rgba(16, 185, 129, 0.22));
+  color: light-dark(#065f46, #6ee7b7);
+  border: 1px solid light-dark(#86efac, rgba(16, 185, 129, 0.45));
+}
+
+.badge-sky {
+  background-color: light-dark(#e0f2fe, rgba(14, 165, 233, 0.22));
+  color: light-dark(#075985, #7dd3fc);
+  border: 1px solid light-dark(#7dd3fc, rgba(14, 165, 233, 0.45));
+}
+
+.badge-amber {
+  background-color: light-dark(#fef3c7, rgba(245, 158, 11, 0.22));
+  color: light-dark(#92400e, #fcd34d);
+  border: 1px solid light-dark(#fcd34d, rgba(245, 158, 11, 0.45));
+}
+
+.badge-rose {
+  background-color: light-dark(#ffe4e6, rgba(244, 63, 94, 0.22));
+  color: light-dark(#9f1239, #fda4af);
+  border: 1px solid light-dark(#fda4af, rgba(244, 63, 94, 0.45));
+}
+
+.text-money {
+  color: light-dark(#047857, #34d399);
+}
+
 /* Mockup Signature Buttons */
 .btn-lime {
   background-color: var(--btn-lime);
@@ -158,9 +208,10 @@ body {
 /* Sticky Responsive Web Sheet */
 .sheet-wrapper {
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
   max-inline-size: 100%;
-  max-block-size: 520px;
-  min-block-size: 260px;
+  max-block-size: min(560px, 65dvh);
+  min-block-size: 240px;
   container-type: inline-size;
 }
 

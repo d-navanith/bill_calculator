@@ -1,39 +1,164 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, FileUp, Loader2 } from "lucide-react";
+import { AlertTriangle, Calculator, Camera, Check, CheckCircle2, ClipboardCopy, FileUp, Link2, Loader2, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { api } from "../api/client";
 import {
   BILL_STATUSES,
   DECISION_OPTIONS,
+  formatLKR,
+  type Bill,
   type CategoryItem,
+  type LineItem,
   type UploadExtractResponse,
   type UserAccount,
 } from "../types/bill";
+import { BillSavedPopup } from "./BillSavedPopup";
+import { useToast } from "./ToastProvider";
+import { extractBillWithBrowserOcr, formatLineItemsSummary } from "../utils/billOcr";
 
 interface UpdateViewProps {
   user: UserAccount;
   categories: CategoryItem[];
   onBillSaved: () => Promise<void>;
   onCategoryCreated: () => Promise<void>;
+  onGoToCalendar: () => void;
 }
+
+const APPS_SCRIPT_CODE = `function doGet() {
+  return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);
+}
+function doPost(e) {
+  try {
+    var p = JSON.parse((e && e.postData && e.postData.contents) || "{}");
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheetByName(p.tab_name || "Bill Log") || ss.getSheets()[0];
+    var rows = Array.isArray(p.rows) ? p.rows : [];
+    var maxR = Math.max(sheet.getLastRow(), 5);
+    if (maxR >= 5) sheet.getRange(5, 1, maxR - 4, 15).clearContent();
+    if (rows.length > 0) {
+      var norm = rows.map(function (r) { var c = r.slice(0, 15); while (c.length < 15) c.push(""); return c; });
+      sheet.getRange(5, 1, norm.length, 15).setValues(norm);
+      sheet.setRowHeights(5, norm.length, 42);
+      sheet.getRange(5, 9, norm.length, 3).setNumberFormat('"Rs. "#,##0.00');
+      sheet.getRange(5, 1, norm.length, 15).setVerticalAlignment("middle");
+      sheet.getRange(5, 7, norm.length, 1).setWrap(true);
+    }
+    SpreadsheetApp.flush();
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, rows_synced: rows.length })).setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ ok: false, error: String(err) })).setMimeType(ContentService.MimeType.JSON);
+  }
+}`;
 
 export function UpdateView({
   user,
   categories,
   onBillSaved,
   onCategoryCreated,
+  onGoToCalendar,
 }: UpdateViewProps) {
+  const toast = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
 
-  // Google Sheet URL bar (exact match to mockup top bar)
+  const closeCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setCameraOpen(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+      }
+    };
+  }, []);
+
+  const handleOpenCamera = async () => {
+    // 1. If browser supports live camera (HTTPS or localhost), open the live viewfinder modal directly
+    if (window.isSecureContext && navigator.mediaDevices?.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          audio: false,
+        });
+        streamRef.current = stream;
+        setCameraOpen(true);
+        setTimeout(() => {
+          if (videoRef.current) {
+            videoRef.current.srcObject = stream;
+            videoRef.current.play().catch(() => {});
+          }
+        }, 60);
+        return;
+      } catch (err) {
+        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+        if (!isMobile) {
+          toast.warning(
+            "Camera Permission Blocked",
+            "Allow camera access in your browser address bar, or select a bill image."
+          );
+        }
+        cameraInputRef.current?.click();
+        return;
+      }
+    }
+
+    // 2. Non-HTTPS (http://): real mobile phones open the native rear camera via capture="environment".
+    // Desktop browsers block live webcam access on plain http://.
+    const isRealTouchPhone =
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) && navigator.maxTouchPoints > 0;
+    if (!isRealTouchPhone) {
+      toast.warning(
+        "Live Camera Requires HTTPS",
+        "Browsers block webcam access on http://. Open https://bill-calc.flyasp.net (or open on a real phone) for live camera."
+      );
+    }
+    cameraInputRef.current?.click();
+  };
+
+  const handleCaptureFrame = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(
+      (blob) => {
+        closeCamera();
+        if (!blob) return;
+        const file = new File([blob], `bill_camera_${Date.now()}.jpg`, { type: "image/jpeg" });
+        handleFileChange(file);
+      },
+      "image/jpeg",
+      0.92
+    );
+  };
+
+  // Google Sheet URL & Auto-Sync Webhook bar
   const [sheetUrl, setSheetUrl] = useState("");
+  const [webhookUrl, setWebhookUrl] = useState("");
+  const [showSyncSetup, setShowSyncSetup] = useState(false);
+  const [savingWebhook, setSavingWebhook] = useState(false);
+  const [copiedScript, setCopiedScript] = useState(false);
   const [savingUrl, setSavingUrl] = useState(false);
   const [urlSavedMsg, setUrlSavedMsg] = useState<string | null>(null);
 
   // Upload & AI extract state
   const [uploading, setUploading] = useState(false);
+  const [scanStage, setScanStage] = useState("Scanning bill & extracting details...");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [savedBillPopup, setSavedBillPopup] = useState<Bill | null>(null);
   const [extractResult, setExtractResult] = useState<UploadExtractResponse | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
@@ -54,23 +179,143 @@ export function UpdateView({
   const [checker, setChecker] = useState(user.full_name);
   const [status, setStatus] = useState("Pending Review");
   const [decision, setDecision] = useState("Pending");
+  const [lineItems, setLineItems] = useState<LineItem[]>([]);
+
+  const syncFromLineItems = (nextItems: LineItem[]) => {
+    setLineItems(nextItems);
+    if (nextItems.length > 0) {
+      const totalQ = Math.max(
+        1,
+        Math.round(nextItems.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0))
+      );
+      setQuantity(totalQ);
+      setItemSummary(formatLineItemsSummary(nextItems, itemSummary));
+    }
+  };
+
+  const handleUpdateLineItem = (
+    idx: number,
+    field: keyof LineItem,
+    rawVal: string
+  ) => {
+    const next = lineItems.map((it, i) => {
+      if (i !== idx) return it;
+      if (field === "description") return { ...it, description: rawVal };
+      const num = Number(rawVal) || 0;
+      const updated = { ...it, [field]: num };
+      if (field === "quantity" || field === "unit_price") {
+        updated.line_total = Math.round(updated.quantity * updated.unit_price * 100) / 100;
+      }
+      return updated;
+    });
+    syncFromLineItems(next);
+  };
+
+  const handleAddLineItem = () => {
+    const next: LineItem[] = [
+      ...lineItems,
+      { description: "", quantity: 1, unit_price: 0, line_total: 0 },
+    ];
+    setLineItems(next);
+  };
+
+  const handleRemoveLineItem = (idx: number) => {
+    const next = lineItems.filter((_, i) => i !== idx);
+    syncFromLineItems(next);
+  };
+
+  const handleRecalculateFromItems = () => {
+    if (!lineItems.length) return;
+    const baseSum = Math.round(lineItems.reduce((s, it) => s + it.quantity * it.unit_price, 0) * 100) / 100;
+    const lineSum = Math.round(lineItems.reduce((s, it) => s + it.line_total, 0) * 100) / 100;
+    const impliedTax = Math.max(0, Math.round((lineSum - baseSum) * 100) / 100);
+    setSubtotal(baseSum.toFixed(2));
+    setTaxAmount(impliedTax.toFixed(2));
+    setTotalAmount((lineSum > 0 ? lineSum : baseSum).toFixed(2));
+    toast.success("Totals Synced", `Recalculated from ${lineItems.length} line items.`);
+  };
+
+  // Live bill analysis metrics
+  const itemsBaseSum = Math.round(lineItems.reduce((s, it) => s + (Number(it.quantity) || 0) * (Number(it.unit_price) || 0), 0) * 100) / 100;
+  const itemsLineSum = Math.round(lineItems.reduce((s, it) => s + (Number(it.line_total) || 0), 0) * 100) / 100;
+  const formSub = Number(subtotal) || 0;
+  const formTax = Number(taxAmount) || 0;
+  const formTotal = Number(totalAmount) || 0;
+  const mathDiff = Math.abs(formSub + formTax - formTotal);
+  const itemsTotalDiff = lineItems.length > 0 ? Math.abs(itemsLineSum - formTotal) : 0;
+  const analysisOk = mathDiff < 0.5 && (lineItems.length === 0 || itemsTotalDiff < 0.5 || Math.abs(itemsBaseSum - formSub) < 0.5);
 
   useEffect(() => {
     api
       .getSavedSheetUrl()
-      .then((res) => setSheetUrl(res.google_sheet_url || ""))
+      .then((res) => {
+        setSheetUrl(res.google_sheet_url || "");
+        setWebhookUrl(res.google_sheet_webhook_url || "");
+      })
       .catch(() => {});
   }, []);
 
+  const handleCopyAppsScript = async () => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(APPS_SCRIPT_CODE);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = APPS_SCRIPT_CODE;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        if (!ok) throw new Error("execCommand failed");
+      }
+      setCopiedScript(true);
+      toast.success("Apps Script Copied!", "Paste it into Extensions → Apps Script in your HTSK Bills Google Sheet.");
+      setTimeout(() => setCopiedScript(false), 3000);
+    } catch {
+      toast.error("Copy Failed", "Could not copy script to clipboard.");
+    }
+  };
+
+  const handleSaveWebhook = async () => {
+    if (!webhookUrl.trim().startsWith("https://script.google.com/")) {
+      toast.warning("Invalid Webhook URL", "Paste your Google Apps Script Web App URL starting with https://script.google.com/macros/s/...");
+      return;
+    }
+    setSavingWebhook(true);
+    try {
+      const res = await api.saveSheetWebhook(webhookUrl.trim());
+      if (res.sync_result?.synced) {
+        toast.success("Google Sheet Auto-Sync Active!", res.sync_result.message || "All bills synced to HTSK Bills.");
+        setShowSyncSetup(false);
+      } else {
+        toast.warning("Webhook Saved — Check Permissions", res.sync_result?.error || "Make sure Web App access is set to Anyone.");
+      }
+    } catch (err) {
+      toast.error("Save Failed", err instanceof Error ? err.message : "Could not save webhook URL");
+    } finally {
+      setSavingWebhook(false);
+    }
+  };
+
   const handleSaveSheetUrl = async () => {
+    if (!sheetUrl.trim()) {
+      toast.warning("Missing URL", "Please paste a Google Sheet URL before saving.");
+      return;
+    }
     setSavingUrl(true);
     setUrlSavedMsg(null);
     try {
       await api.saveSheetUrl(sheetUrl);
       setUrlSavedMsg("Google Sheet URL saved!");
+      toast.success("Google Sheet URL Saved", "Your target spreadsheet link has been updated.");
       setTimeout(() => setUrlSavedMsg(null), 3000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save URL");
+      const msg = err instanceof Error ? err.message : "Failed to save URL";
+      setError(msg);
+      toast.error("Save URL Failed", msg);
     } finally {
       setSavingUrl(false);
     }
@@ -99,7 +344,9 @@ export function UpdateView({
     setChecker(user.full_name);
     setStatus("Pending Review");
     setDecision("Pending");
+    setLineItems([]);
     if (fileInputRef.current) fileInputRef.current.value = "";
+    if (cameraInputRef.current) cameraInputRef.current.value = "";
   };
 
   const handleQuickAddCategory = async () => {
@@ -110,8 +357,11 @@ export function UpdateView({
       setCategory(created.name);
       setNewCatName("");
       setAddingCat(false);
+      toast.success("Category Added", `"${created.name}" is now available for all bills.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add category");
+      const msg = err instanceof Error ? err.message : "Could not add category";
+      setError(msg);
+      toast.error("Category Error", msg);
     }
   };
 
@@ -120,25 +370,72 @@ export function UpdateView({
     setError(null);
     setSuccessMsg(null);
     setUploading(true);
+    setScanStage("Uploading & scanning bill...");
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(URL.createObjectURL(file));
 
     try {
-      const res = await api.uploadAndExtract(file);
+      toast.info("Scanning Bill...", "Extracting vendor, invoice number, and LKR totals.");
+      let res = await api.uploadAndExtract(file);
+
+      // Automatic built-in Browser OCR fallback when backend has no Gemini API key (e.g. MonsterASP)
+      if (!res.ai_used && file.type.startsWith("image/")) {
+        setScanStage("Running built-in OCR scan...");
+        try {
+          const ocrResult = await extractBillWithBrowserOcr(
+            file,
+            categories.map((c) => c.name),
+            (pct) => setScanStage(`Scanning bill text (${pct}%)...`)
+          );
+          if (ocrResult && (ocrResult.extracted.total_amount > 0 || ocrResult.extracted.vendor_name)) {
+            res = {
+              ...res,
+              extracted: ocrResult.extracted,
+              ai_used: true,
+              ai_warning: null,
+            };
+          }
+        } catch {
+          // Keep server response if browser OCR cannot run
+        }
+      }
+
       setExtractResult(res);
       const ex = res.extracted;
+      const items = Array.isArray(ex.line_items) ? ex.line_items : [];
+      setLineItems(items);
       setVendorName(ex.vendor_name || "");
       const known = categories.map((c) => c.name);
       setCategory(known.includes(ex.category) ? ex.category : "Other");
       setInvoiceNumber(ex.invoice_number || "");
       setBillDate(ex.bill_date || new Date().toISOString().slice(0, 10));
-      setItemSummary(ex.item_summary || file.name);
-      setQuantity(ex.quantity || 1);
+      setItemSummary(
+        items.length > 0
+          ? formatLineItemsSummary(items, ex.item_summary || file.name)
+          : ex.item_summary || file.name
+      );
+      const computedQty =
+        items.length > 0
+          ? Math.max(1, Math.round(items.reduce((s, it) => s + (Number(it.quantity) || 0), 0)))
+          : ex.quantity || 1;
+      setQuantity(computedQty);
       setSubtotal(String(ex.subtotal ?? 0));
       setTaxAmount(String(ex.tax_amount ?? 0));
       setTotalAmount(String(ex.total_amount ?? 0));
+
+      if (res.ai_used) {
+        const itemNote = items.length > 0 ? ` (${items.length} items · Qty ${computedQty})` : "";
+        toast.success("Bill Details Extracted", `${ex.vendor_name || "Bill"}${itemNote} — Rs. ${Number(ex.total_amount || 0).toLocaleString("en-LK", { minimumFractionDigits: 2 })}`);
+      } else {
+        toast.warning("Manual Verification Needed", res.ai_warning || "Please verify fields before saving.");
+      }
+      if (res.duplicate_warning) {
+        toast.warning("Possible Duplicate Bill", res.duplicate_warning);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload failed");
+      const msg = err instanceof Error ? err.message : "Upload failed";
+      setError(msg);
+      toast.error("Upload Failed", msg);
     } finally {
       setUploading(false);
     }
@@ -148,13 +445,14 @@ export function UpdateView({
     e.preventDefault();
     if (!vendorName.trim()) {
       setError("Vendor / Company name is required.");
+      toast.warning("Missing Vendor", "Please enter the Vendor / Company name.");
       return;
     }
     setSaving(true);
     setError(null);
     setSuccessMsg(null);
     try {
-      await api.createBill({
+      const createdBill = await api.createBill({
         bill_date: billDate || null,
         invoice_number: invoiceNumber.trim() || null,
         category,
@@ -176,14 +474,27 @@ export function UpdateView({
         file_url: extractResult?.file_url ?? null,
         ai_confidence: extractResult?.ai_used ? extractResult.extracted.confidence : null,
         source: extractResult ? "ai_upload" : "manual_entry",
-        line_items: extractResult?.extracted.line_items ?? [],
+        line_items: lineItems.filter((it) => it.description.trim().length > 0),
       });
       await onBillSaved();
       resetForm();
-      setSuccessMsg("Bill saved to WebSheet successfully!");
-      setTimeout(() => setSuccessMsg(null), 4000);
+      setSavedBillPopup(createdBill);
+      const syncInfo = (createdBill as Bill & { sheet_sync?: { synced?: boolean; rows_synced?: number; error?: string } }).sheet_sync;
+      if (syncInfo?.synced) {
+        toast.success("Bill Saved & Synced to Google Sheet!", `${createdBill.vendor_name} (${createdBill.category}) updated in HTSK Bills.`);
+        setSuccessMsg("Bill saved & automatically synced to Google Sheet!");
+      } else {
+        toast.success("Bill Saved to WebSheet!", `${createdBill.vendor_name} (${createdBill.category}) added.`);
+        if (!webhookUrl.trim()) {
+          toast.info("Connect Google Sheet Auto-Sync", "Click 'Auto-Sync Off' above to connect live Google Sheet updates in 1 minute.");
+        }
+        setSuccessMsg("Bill saved to WebSheet successfully!");
+      }
+      setTimeout(() => setSuccessMsg(null), 5000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save bill");
+      const msg = err instanceof Error ? err.message : "Failed to save bill";
+      setError(msg);
+      toast.error("Save Failed", msg);
     } finally {
       setSaving(false);
     }
@@ -191,43 +502,107 @@ export function UpdateView({
 
   return (
     <div className="space-y-5">
-      {/* Row 1: Google Sheet URL Bar (exact mockup layout) */}
+      {/* Row 1: Google Sheet URL Bar & Auto-Sync Status */}
       <div className="space-y-2">
-        <label className="block text-sm font-bold text-primary-theme">Google Sheet URL</label>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="block text-sm font-bold text-primary-theme">Google Sheet URL</label>
+          <button
+            type="button"
+            onClick={() => setShowSyncSetup((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold cursor-pointer transition ${
+              webhookUrl.trim().startsWith("http") ? "badge-emerald" : "badge-amber"
+            }`}
+          >
+            <Link2 className="w-3.5 h-3.5" />
+            {webhookUrl.trim().startsWith("http")
+              ? "Auto-Sync Active · Settings"
+              : "Auto-Sync Off · Connect Sheet (1 min)"}
+          </button>
+        </div>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
           <input
             type="url"
             value={sheetUrl}
             onChange={(e) => setSheetUrl(e.target.value)}
             placeholder="Paste google sheet URL here"
-            className="flex-1 min-w-[260px] max-w-2xl px-4 py-3 rounded-xl soft-input text-sm"
+            className="w-full sm:flex-1 px-4 py-2.5 rounded-xl soft-input text-sm min-h-[44px]"
           />
-          <button
-            type="button"
-            disabled={savingUrl}
-            onClick={handleSaveSheetUrl}
-            className="px-6 py-3 rounded-xl btn-lime text-sm uppercase tracking-wide cursor-pointer disabled:opacity-60"
-          >
-            {savingUrl ? "..." : "SAVE"}
-          </button>
-          <button
-            type="button"
-            onClick={handleOpenSheet}
-            disabled={!sheetUrl.trim()}
-            className="px-6 py-3 rounded-xl btn-sky text-sm uppercase tracking-wide cursor-pointer disabled:opacity-50"
-          >
-            OPEN
-          </button>
+          <div className="grid grid-cols-2 sm:flex items-center gap-2.5 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              disabled={savingUrl}
+              onClick={handleSaveSheetUrl}
+              className="px-6 py-2.5 rounded-xl btn-lime text-sm uppercase tracking-wide cursor-pointer disabled:opacity-60 min-h-[44px]"
+            >
+              {savingUrl ? "..." : "SAVE"}
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenSheet}
+              disabled={!sheetUrl.trim()}
+              className="px-6 py-2.5 rounded-xl btn-sky text-sm uppercase tracking-wide cursor-pointer disabled:opacity-50 min-h-[44px]"
+            >
+              OPEN
+            </button>
+          </div>
         </div>
+
+        {showSyncSetup && (
+          <div className="surface-card rounded-xl p-4 space-y-3 border theme-border text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-bold text-primary-theme">
+                Enable Automatic Real-Time Google Sheet Sync (One-Time Setup)
+              </p>
+              <button
+                type="button"
+                onClick={handleCopyAppsScript}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg btn-sky text-xs cursor-pointer"
+              >
+                {copiedScript ? <Check className="w-3.5 h-3.5" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
+                {copiedScript ? "Copied Script!" : "1. Copy Apps Script Code"}
+              </button>
+            </div>
+            <ol className="list-decimal list-inside space-y-1 text-secondary-theme">
+              <li>
+                Open your <strong>HTSK Bills</strong> Google Sheet → click <strong>Extensions → Apps Script</strong>.
+              </li>
+              <li>
+                Replace the code in <code>Code.gs</code> with the copied script, then click{" "}
+                <strong>Deploy → New deployment → Web app</strong> (Execute as: <strong>Me</strong>, Who has access: <strong>Anyone</strong>).
+              </li>
+              <li>
+                Copy the generated Web App URL (<code>https://script.google.com/macros/s/.../exec</code>) and paste it below:
+              </li>
+            </ol>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="url"
+                value={webhookUrl}
+                onChange={(e) => setWebhookUrl(e.target.value)}
+                placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+                className="flex-1 px-3 py-2 rounded-lg soft-input text-xs font-mono"
+              />
+              <button
+                type="button"
+                disabled={savingWebhook}
+                onClick={handleSaveWebhook}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg btn-lime text-xs uppercase cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${savingWebhook ? "animate-spin" : ""}`} />
+                {savingWebhook ? "Syncing..." : "Save & Sync Now"}
+              </button>
+            </div>
+          </div>
+        )}
         {urlSavedMsg && (
-          <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+          <p className="text-xs font-semibold text-money">
             {urlSavedMsg}
           </p>
         )}
       </div>
 
-      {/* Row 2: Upload Bill Lime Button */}
-      <div className="flex flex-wrap items-center gap-3">
+      {/* Row 2: Upload Bill & Camera Capture Buttons */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <input
           ref={fileInputRef}
           type="file"
@@ -235,35 +610,55 @@ export function UpdateView({
           className="sr-only"
           onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
         />
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={uploading}
-          className="inline-flex items-center gap-2 px-6 py-3 rounded-xl btn-lime text-sm cursor-pointer disabled:opacity-60"
-        >
-          {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileUp className="w-4 h-4" />}
-          {uploading ? "Extracting Bill..." : "Upload Bill"}
-        </button>
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="sr-only"
+          onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
+        />
+        <div className="grid grid-cols-2 sm:flex items-center gap-2.5 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploading}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3 rounded-xl btn-lime text-sm cursor-pointer disabled:opacity-60 min-h-[44px]"
+          >
+            {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileUp className="w-4 h-4" />}
+            {uploading ? "Scanning..." : "Upload Bill"}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenCamera}
+            disabled={uploading}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3 rounded-xl btn-sky text-sm cursor-pointer disabled:opacity-60 min-h-[44px]"
+          >
+            <Camera className="w-4 h-4" />
+            Take Photo
+          </button>
+        </div>
 
         {successMsg && (
-          <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-semibold">
-            <CheckCircle2 className="w-4 h-4" />
+          <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg badge-emerald text-xs font-semibold">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
             {successMsg}
           </div>
         )}
       </div>
 
-      {/* Row 3: Split-Screen Bill Preview & Form Container (exact mockup structure) */}
-      <div className="surface-card rounded-2xl p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {/* Row 3: Split-Screen Bill Preview & Form Container */}
+      <div className="surface-card rounded-2xl p-3.5 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
         {/* Left: Bill Preview Panel */}
-        <div className="lg:col-span-5 surface-panel rounded-2xl p-5 flex flex-col items-center justify-between min-h-[420px]">
+        <div className="lg:col-span-5 surface-panel rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-between min-h-[260px] lg:min-h-[420px]">
           <h2 className="text-sm font-bold text-primary-theme mb-3">Bill Preview</h2>
 
           <div className="flex-1 w-full flex items-center justify-center overflow-hidden rounded-xl">
             {uploading ? (
               <div className="flex flex-col items-center gap-2 text-muted-theme text-xs">
                 <Loader2 className="w-8 h-8 animate-spin text-emerald-500" />
-                <span>Scanning bill &amp; extracting details...</span>
+                <span>{scanStage}</span>
               </div>
             ) : previewUrl ? (
               extractResult?.file_mime_type === "application/pdf" ? (
@@ -292,20 +687,20 @@ export function UpdateView({
           {extractResult && (
             <div className="w-full mt-3 space-y-1.5 text-xs">
               {extractResult.ai_used ? (
-                <div className="flex items-center gap-1.5 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-3 py-2 rounded-lg">
+                <div className="flex items-center gap-1.5 badge-emerald px-3 py-2 rounded-lg font-medium">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>
-                    AI extracted ({Math.round((extractResult.extracted.confidence || 0) * 100)}%)
+                    Bill scanned automatically ({Math.round((extractResult.extracted.confidence || 0) * 100)}%)
                   </span>
                 </div>
               ) : (
-                <div className="flex items-start gap-1.5 bg-amber-500/15 text-amber-800 dark:text-amber-300 px-3 py-2 rounded-lg">
+                <div className="flex items-start gap-1.5 badge-amber px-3 py-2 rounded-lg font-medium">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{extractResult.ai_warning || "Fill details manually on the right."}</span>
                 </div>
               )}
               {extractResult.duplicate_warning && (
-                <div className="flex items-start gap-1.5 bg-rose-500/15 text-rose-700 dark:text-rose-300 px-3 py-2 rounded-lg">
+                <div className="flex items-start gap-1.5 badge-rose px-3 py-2 rounded-lg font-medium">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{extractResult.duplicate_warning}</span>
                 </div>
@@ -321,7 +716,7 @@ export function UpdateView({
         >
           <div className="space-y-3.5">
             {error && (
-              <div className="bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300 px-3 py-2 rounded-lg font-medium">
+              <div className="badge-rose border border-rose-500/30 px-3 py-2 rounded-lg font-medium">
                 {error}
               </div>
             )}
@@ -412,26 +807,161 @@ export function UpdateView({
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
               <div className="sm:col-span-3">
                 <label className="block font-semibold text-secondary-theme mb-1">
-                  Item / Description
+                  Item / Description Summary
                 </label>
                 <input
                   type="text"
                   value={itemSummary}
                   onChange={(e) => setItemSummary(e.target.value)}
-                  placeholder="e.g. Monthly Water Bill or Dell Laptop"
+                  placeholder="e.g. PVC pipe 1 inch (×20), Wall putty 20 kg (×5)"
                   className="w-full px-3 py-2.5 rounded-lg soft-input"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-secondary-theme mb-1">Qty</label>
+                <label className="block font-semibold text-secondary-theme mb-1">Total Qty</label>
                 <input
                   type="number"
                   min={1}
                   value={quantity}
                   onChange={(e) => setQuantity(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 rounded-lg soft-input font-mono"
+                  className="w-full px-3 py-2.5 rounded-lg soft-input font-mono font-bold"
                 />
               </div>
+            </div>
+
+            {/* Itemized Line Items Breakdown & Bill Analysis */}
+            <div className="surface-card rounded-xl p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Calculator className="w-4 h-4 text-emerald-500" />
+                  <span className="font-bold text-primary-theme">
+                    Itemized Breakdown &amp; Analysis
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold badge-sky">
+                    {lineItems.length} {lineItems.length === 1 ? "item" : "items"} · Qty {quantity}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {lineItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleRecalculateFromItems}
+                      className="px-2.5 py-1 rounded-lg surface-panel border theme-border text-[11px] font-semibold text-primary-theme hover:opacity-85 cursor-pointer"
+                    >
+                      Sync Totals
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleAddLineItem}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg btn-lime text-[11px] cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" /> Add Item
+                  </button>
+                </div>
+              </div>
+
+              {lineItems.length === 0 ? (
+                <p className="text-[11px] text-muted-theme">
+                  No separate line items detected yet. Upload an itemized bill or click <strong>+ Add Item</strong> to break down individual items, quantities, and rates.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[11px] border-collapse">
+                    <thead>
+                      <tr className="text-left text-muted-theme border-b theme-border">
+                        <th className="py-1.5 pr-2 font-semibold">Item / Description</th>
+                        <th className="py-1.5 px-1.5 font-semibold w-16 text-right">Qty</th>
+                        <th className="py-1.5 px-1.5 font-semibold w-24 text-right">Rate (LKR)</th>
+                        <th className="py-1.5 px-1.5 font-semibold w-24 text-right">Amount</th>
+                        <th className="py-1.5 pl-1 w-7" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y theme-divider">
+                      {lineItems.map((item, idx) => (
+                        <tr key={idx}>
+                          <td className="py-1.5 pr-2">
+                            <input
+                              type="text"
+                              value={item.description}
+                              onChange={(e) => handleUpdateLineItem(idx, "description", e.target.value)}
+                              placeholder="Item name..."
+                              className="w-full px-2 py-1.5 rounded-md soft-input text-[11px]"
+                            />
+                          </td>
+                          <td className="py-1.5 px-1">
+                            <input
+                              type="number"
+                              step="any"
+                              min={0}
+                              value={item.quantity}
+                              onChange={(e) => handleUpdateLineItem(idx, "quantity", e.target.value)}
+                              className="w-full px-2 py-1.5 rounded-md soft-input font-mono text-right text-[11px]"
+                            />
+                          </td>
+                          <td className="py-1.5 px-1">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min={0}
+                              value={item.unit_price}
+                              onChange={(e) => handleUpdateLineItem(idx, "unit_price", e.target.value)}
+                              className="w-full px-2 py-1.5 rounded-md soft-input font-mono text-right text-[11px]"
+                            />
+                          </td>
+                          <td className="py-1.5 px-1">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min={0}
+                              value={item.line_total}
+                              onChange={(e) => handleUpdateLineItem(idx, "line_total", e.target.value)}
+                              className="w-full px-2 py-1.5 rounded-md soft-input font-mono font-bold text-right text-[11px]"
+                            />
+                          </td>
+                          <td className="py-1.5 pl-1 text-center">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveLineItem(idx)}
+                              title="Remove item"
+                              className="p-1 text-rose-500 hover:bg-rose-500/10 rounded cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {/* Live Math & Bill Analysis Bar */}
+              {(lineItems.length > 0 || formTotal > 0) && (
+                <div
+                  className={`flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-medium ${
+                    analysisOk ? "badge-emerald" : "badge-amber"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5">
+                    {analysisOk ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>
+                      {analysisOk
+                        ? `Analysis Verified: ${lineItems.length > 0 ? `${lineItems.length} items · ${quantity} units · ` : ""}${formatLKR(formSub)} + Tax ${formatLKR(formTax)} = ${formatLKR(formTotal)}`
+                        : `Math Check: Sub (${formatLKR(formSub)}) + Tax (${formatLKR(formTax)}) = ${formatLKR(formSub + formTax)} vs Total ${formatLKR(formTotal)}${lineItems.length > 0 ? ` · Items Sum: ${formatLKR(itemsLineSum)}` : ""}`}
+                    </span>
+                  </div>
+                  {lineItems.length > 0 && (
+                    <span className="font-mono text-[10px]">
+                      Base {formatLKR(itemsBaseSum)} · Line Sum {formatLKR(itemsLineSum)}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
@@ -526,24 +1056,80 @@ export function UpdateView({
           </div>
 
           {/* Bottom Buttons: Peach CANCEL + Lime SAVE TO WEBSHEET */}
-          <div className="flex items-center justify-end gap-3 pt-2">
+          <div className="grid grid-cols-2 sm:flex items-center sm:justify-end gap-3 pt-2">
             <button
               type="button"
               onClick={resetForm}
-              className="px-6 py-2.5 rounded-xl btn-peach text-xs uppercase tracking-wide cursor-pointer"
+              className="px-6 py-2.5 rounded-xl btn-peach text-xs uppercase tracking-wide cursor-pointer min-h-[42px]"
             >
               CANCEL
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-6 py-2.5 rounded-xl btn-lime text-xs uppercase tracking-wide cursor-pointer disabled:opacity-60"
+              className="px-6 py-2.5 rounded-xl btn-lime text-xs uppercase tracking-wide cursor-pointer disabled:opacity-60 min-h-[42px]"
             >
               {saving ? "SAVING..." : "SAVE TO WEBSHEET"}
             </button>
           </div>
         </form>
       </div>
+
+      <BillSavedPopup
+        bill={savedBillPopup}
+        onClose={() => setSavedBillPopup(null)}
+        onViewInCalendar={() => {
+          setSavedBillPopup(null);
+          onGoToCalendar();
+        }}
+      />
+
+      {/* Desktop Live Camera Capture Modal */}
+      {cameraOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="surface-card rounded-2xl max-w-xl w-full overflow-hidden border theme-border shadow-2xl">
+            <div className="px-4 py-3 surface-panel border-b theme-border flex items-center justify-between">
+              <div className="flex items-center gap-2 text-sm font-bold text-primary-theme">
+                <Camera className="w-4 h-4 text-emerald-500" />
+                Capture Bill Photo
+              </div>
+              <button
+                type="button"
+                onClick={closeCamera}
+                aria-label="Close camera"
+                className="p-1.5 rounded-lg text-muted-theme hover:text-primary-theme cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="bg-black flex items-center justify-center">
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="w-full max-h-[60vh] object-contain"
+              />
+            </div>
+            <div className="p-4 flex items-center justify-end gap-2.5 surface-panel border-t theme-border">
+              <button
+                type="button"
+                onClick={closeCamera}
+                className="px-4 py-2 rounded-xl btn-peach text-xs uppercase cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleCaptureFrame}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl btn-lime text-xs uppercase cursor-pointer"
+              >
+                <Camera className="w-4 h-4" /> Capture &amp; Scan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

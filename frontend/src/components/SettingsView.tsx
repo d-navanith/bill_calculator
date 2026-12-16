@@ -1,9 +1,10 @@
-import { useState } from "react";
-import { CheckCircle2, Database, HardDrive, ShieldCheck, Sparkles, Tag, User } from "lucide-react";
+import { useRef, useState } from "react";
+import { Camera, CheckCircle2, Database, Eye, EyeOff, HardDrive, Loader2, ShieldCheck, Sparkles, Tag, Trash2, User } from "lucide-react";
 import { api } from "../api/client";
 import type { CategoryItem, HealthStatus, UserAccount } from "../types/bill";
 import { AutomationView } from "./AutomationView";
 import { ThemeToggle } from "./ThemeToggle";
+import { useToast } from "./ToastProvider";
 
 interface SettingsViewProps {
   user: UserAccount;
@@ -22,15 +23,55 @@ export function SettingsView({
   onOpenCategories,
   onBillsUpdated,
 }: SettingsViewProps) {
+  const toast = useToast();
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const isSuperAdmin = user.role === "super_admin";
 
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [fullName, setFullName] = useState(user.full_name);
   const [email, setEmail] = useState(user.email);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [showCurrentPwd, setShowCurrentPwd] = useState(false);
+  const [showNewPwd, setShowNewPwd] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  const handleAvatarUpload = async (file: File | null) => {
+    if (!file) return;
+    setUploadingAvatar(true);
+    try {
+      const updated = await api.uploadAvatar(file);
+      onProfileUpdated(updated);
+      toast.success("Profile Photo Updated", "Your new profile photo is now live.");
+    } catch (err) {
+      toast.error("Upload Failed", err instanceof Error ? err.message : "Could not upload photo");
+    } finally {
+      setUploadingAvatar(false);
+      if (avatarInputRef.current) avatarInputRef.current.value = "";
+    }
+  };
+
+  const handleAvatarRemove = async () => {
+    setUploadingAvatar(true);
+    try {
+      const updated = await api.removeAvatar();
+      onProfileUpdated(updated);
+      toast.warning("Profile Photo Removed", "Reverted back to your initials avatar.");
+    } catch (err) {
+      toast.error("Remove Failed", err instanceof Error ? err.message : "Could not remove photo");
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const initials = user.full_name
+    .split(" ")
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,9 +89,12 @@ export function SettingsView({
       setCurrentPassword("");
       setNewPassword("");
       setSuccess("Profile updated successfully!");
+      toast.success("Profile Saved", "Your account settings have been updated.");
       setTimeout(() => setSuccess(null), 4000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update profile");
+      const msg = err instanceof Error ? err.message : "Failed to update profile";
+      setError(msg);
+      toast.error("Profile Update Failed", msg);
     } finally {
       setSaving(false);
     }
@@ -59,7 +103,7 @@ export function SettingsView({
   return (
     <div className="space-y-6">
       {/* Profile Settings (Available to BOTH Admin & Super Admin) */}
-      <div className="surface-card rounded-2xl p-6 max-w-2xl space-y-4">
+      <div className="surface-card rounded-2xl p-5 w-full space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm font-bold text-primary-theme">
             <User className="w-4 h-4 text-emerald-500" />
@@ -79,6 +123,77 @@ export function SettingsView({
             {success}
           </div>
         )}
+
+        {/* Profile Photo Uploader */}
+        <div className="surface-panel rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="relative">
+              {user.avatar_url ? (
+                <img
+                  src={user.avatar_url}
+                  alt={user.full_name}
+                  className="w-16 h-16 rounded-full object-cover border-2 border-[#2bb673]"
+                />
+              ) : (
+                <div
+                  className="w-16 h-16 rounded-full flex items-center justify-center text-lg font-extrabold text-white"
+                  style={{ backgroundColor: isSuperAdmin ? "#1f2937" : "var(--brand-emerald)" }}
+                >
+                  {initials}
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={uploadingAvatar}
+                onClick={() => avatarInputRef.current?.click()}
+                aria-label="Upload profile photo"
+                className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full btn-lime flex items-center justify-center shadow cursor-pointer"
+              >
+                {uploadingAvatar ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Camera className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+            <div>
+              <div className="text-sm font-bold text-primary-theme">Profile Photo</div>
+              <div className="text-xs text-muted-theme">
+                JPG, PNG, or WebP (max 5 MB). Displayed in the top header bar.
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              ref={avatarInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="sr-only"
+              onChange={(e) => handleAvatarUpload(e.target.files?.[0] ?? null)}
+            />
+            <button
+              type="button"
+              disabled={uploadingAvatar}
+              onClick={() => avatarInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl btn-sky text-xs cursor-pointer disabled:opacity-60"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              {user.avatar_url ? "Change Photo" : "Upload Photo"}
+            </button>
+            {user.avatar_url && (
+              <button
+                type="button"
+                disabled={uploadingAvatar}
+                onClick={handleAvatarRemove}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl btn-coral text-xs cursor-pointer disabled:opacity-60"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Remove
+              </button>
+            )}
+          </div>
+        </div>
 
         <form onSubmit={handleSaveProfile} className="space-y-4 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -109,24 +224,44 @@ export function SettingsView({
               <label className="block font-bold text-secondary-theme mb-1">
                 Current Password (only to change password)
               </label>
-              <input
-                type="password"
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                placeholder="Enter current password"
-                className="w-full px-3 py-2.5 rounded-lg soft-input"
-              />
+              <div className="relative">
+                <input
+                  type={showCurrentPwd ? "text" : "password"}
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="Enter current password"
+                  className="w-full px-3 pr-9 py-2.5 rounded-lg soft-input"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCurrentPwd((v) => !v)}
+                  aria-label={showCurrentPwd ? "Hide current password" : "Show current password"}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-theme hover:text-primary-theme cursor-pointer"
+                >
+                  {showCurrentPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
             <div>
               <label className="block font-bold text-secondary-theme mb-1">New Password</label>
-              <input
-                type="password"
-                minLength={6}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="New password (min 6 chars)"
-                className="w-full px-3 py-2.5 rounded-lg soft-input"
-              />
+              <div className="relative">
+                <input
+                  type={showNewPwd ? "text" : "password"}
+                  minLength={6}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="New password (min 6 chars)"
+                  className="w-full px-3 pr-9 py-2.5 rounded-lg soft-input"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPwd((v) => !v)}
+                  aria-label={showNewPwd ? "Hide new password" : "Show new password"}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-theme hover:text-primary-theme cursor-pointer"
+                >
+                  {showNewPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
           </div>
 

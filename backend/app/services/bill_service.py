@@ -1,9 +1,11 @@
 from datetime import date
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import extract, func
 from sqlalchemy.orm import Session, joinedload
 
+from ..config import settings
 from ..models import Bill, BillLineItem, Vendor, now_slst
 from ..schemas import BillCreate, BillUpdate
 
@@ -122,18 +124,35 @@ def list_bills(
     q = db.query(Bill).options(joinedload(Bill.line_items))
 
     if day:
+        if settings.is_postgres:
+            entry_date_expr = func.date(func.timezone(settings.default_timezone, Bill.entry_timestamp))
+        else:
+            entry_date_expr = func.date(Bill.entry_timestamp)
         q = q.filter(
             (Bill.bill_date == day)
-            | (func.date(Bill.entry_timestamp) == day)
+            | (entry_date_expr == day)
         )
     else:
-        if year:
+        if year and month:
             q = q.filter(
-                extract("year", func.coalesce(Bill.bill_date, Bill.entry_timestamp)) == year
+                (
+                    (extract("year", Bill.bill_date) == year)
+                    & (extract("month", Bill.bill_date) == month)
+                )
+                | (
+                    (extract("year", Bill.entry_timestamp) == year)
+                    & (extract("month", Bill.entry_timestamp) == month)
+                )
             )
-        if month:
+        elif year:
             q = q.filter(
-                extract("month", func.coalesce(Bill.bill_date, Bill.entry_timestamp)) == month
+                (extract("year", Bill.bill_date) == year)
+                | (extract("year", Bill.entry_timestamp) == year)
+            )
+        elif month:
+            q = q.filter(
+                (extract("month", Bill.bill_date) == month)
+                | (extract("month", Bill.entry_timestamp) == month)
             )
     if category and category != "All":
         q = q.filter(Bill.category == category)
@@ -154,15 +173,30 @@ def list_bills(
     return q.order_by(Bill.entry_timestamp.desc(), Bill.id.desc()).all()
 
 
-def get_calendar_month_summary(db: Session, year: int, month: int) -> dict[str, dict]:
-    """Return { 'YYYY-MM-DD': { 'count': N, 'total_lkr': X } } for calendar day badges."""
-    bills = db.query(Bill).all()
+def get_calendar_month_summary(
+    db: Session,
+    year: int,
+    month: int,
+    category: str | None = None,
+    status: str | None = None,
+) -> dict[str, dict]:
+    """Return { 'YYYY-MM-DD': { 'count': N, 'total_lkr': X } } in Asia/Colombo timezone."""
+    q = db.query(Bill)
+    if category and category != "All":
+        q = q.filter(Bill.category == category)
+    if status and status != "All":
+        q = q.filter(Bill.status == status)
+    bills = q.all()
+
+    tz = ZoneInfo(settings.default_timezone)
     days: dict[str, dict] = {}
     for b in bills:
-        # Include bill on its entry date (and bill date if in this month)
         ref_dates = set()
         if b.entry_timestamp:
-            d_entry = b.entry_timestamp.date()
+            dt = b.entry_timestamp
+            if dt.tzinfo is not None:
+                dt = dt.astimezone(tz)
+            d_entry = dt.date()
             if d_entry.year == year and d_entry.month == month:
                 ref_dates.add(d_entry.isoformat())
         if b.bill_date and b.bill_date.year == year and b.bill_date.month == month:

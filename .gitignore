@@ -1,4 +1,5 @@
 .env
+**/.env
 credentials/
 backend/.venv/
 backend/__pycache__/
@@ -6,4 +7,13 @@ backend/uploads/
 backend/bill_store.db
 frontend/node_modules/
 frontend/dist/
+monsterasp-deploy/node_modules/
+monsterasp-deploy/data/
+monsterasp-deploy/uploads/
+monsterasp-deploy/public/
+monsterasp-deploy/service_account.json
+monsterasp-deploy.zip
+monsterasp_bill_store.sql
 *.pyc
+__pycache__/
+*.traineddata

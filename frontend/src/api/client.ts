@@ -7,6 +7,7 @@ import type {
   CategoryItem,
   HealthStatus,
   PortalInfo,
+  SecurityAlertItem,
   SheetStatus,
   SheetSyncResult,
   UploadExtractResponse,
@@ -78,6 +79,20 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  uploadAvatar: async (file: File): Promise<UserAccount> => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<UserAccount>("/api/auth/profile/avatar", {
+      method: "POST",
+      body: fd,
+    });
+  },
+
+  removeAvatar: () =>
+    request<UserAccount>("/api/auth/profile/avatar", {
+      method: "DELETE",
+    }),
+
   // Super Admin: User Management & Audit History
   listUsers: () => request<UserAccount[]>("/api/users"),
 
@@ -114,14 +129,42 @@ export const api = {
     return request<AuditLogItem[]>(`/api/audit${qs}`);
   },
 
-  // Google Sheet URL Setting
-  getSavedSheetUrl: () => request<{ google_sheet_url: string }>("/api/settings/sheet-url"),
+  // Super Admin ONLY: Silent Security Alerts
+  listSecurityAlerts: () =>
+    request<{ unread_count: number; alerts: SecurityAlertItem[] }>("/api/security/alerts"),
+
+  markSecurityAlertRead: (id: number) =>
+    request<{ ok: boolean; id: number }>(`/api/security/alerts/${id}/read`, {
+      method: "POST",
+    }),
+
+  markAllSecurityAlertsRead: () =>
+    request<{ ok: boolean }>("/api/security/alerts/read-all", {
+      method: "POST",
+    }),
+
+  // Google Sheet URL & Auto-Sync Webhook Settings
+  getSavedSheetUrl: () =>
+    request<{ google_sheet_url: string; google_sheet_webhook_url?: string }>(
+      "/api/settings/sheet-url"
+    ),
 
   saveSheetUrl: (google_sheet_url: string) =>
     request<{ google_sheet_url: string; saved: boolean }>("/api/settings/sheet-url", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ google_sheet_url }),
+    }),
+
+  saveSheetWebhook: (google_sheet_webhook_url: string) =>
+    request<{
+      google_sheet_webhook_url: string;
+      saved: boolean;
+      sync_result?: SheetSyncResult;
+    }>("/api/settings/sheet-webhook", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ google_sheet_webhook_url }),
     }),
 
   // Health & Categories
@@ -164,10 +207,14 @@ export const api = {
     return request<Bill[]>(`/api/bills${qs ? `?${qs}` : ""}`);
   },
 
-  getCalendarMonth: (year: number, month: number) =>
-    request<{ year: number; month: number; days: Record<string, CalendarDayInfo> }>(
-      `/api/bills/calendar?year=${year}&month=${month}`
-    ),
+  getCalendarMonth: (year: number, month: number, category?: string, status?: string) => {
+    const sp = new URLSearchParams({ year: String(year), month: String(month) });
+    if (category && category !== "All") sp.set("category", category);
+    if (status && status !== "All") sp.set("status", status);
+    return request<{ year: number; month: number; days: Record<string, CalendarDayInfo> }>(
+      `/api/bills/calendar?${sp.toString()}`
+    );
+  },
 
   uploadAndExtract: async (file: File): Promise<UploadExtractResponse> => {
     const fd = new FormData();

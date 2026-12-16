@@ -1,8 +1,10 @@
+import json
 import logging
+import urllib.request
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..models import Bill
+from ..models import AppSetting, Bill
 
 logger = logging.getLogger(__name__)
 
@@ -229,6 +231,60 @@ class GoogleSheetsSyncService:
         return sheet_id
 
     def sync_all_bills(self, db: Session) -> dict:
+        bills = (
+            db.query(Bill)
+            .order_by(Bill.entry_timestamp.asc(), Bill.id.asc())
+            .all()
+        )
+        tab = settings.google_sheet_tab_name or "Bill Log"
+
+        # Tier 1: Apps Script Webhook URL (saved in AppSetting)
+        webhook_row = db.query(AppSetting).filter(AppSetting.key == "google_sheet_webhook_url").first()
+        webhook_url = (webhook_row.value or "").strip() if webhook_row else ""
+        if webhook_url.startswith("http"):
+            try:
+                all_rows = build_sheet_rows_with_formulas(bills)
+                data_rows = all_rows[4:]  # Row 5+ only (keeps Row 1-4 banner/KPIs/headers intact)
+                payload = json.dumps({
+                    "action": "sync_bills",
+                    "tab_name": tab,
+                    "rows": data_rows,
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    webhook_url,
+                    data=payload,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    body = resp.read().decode("utf-8", errors="ignore")
+                    parsed = {}
+                    try:
+                        parsed = json.loads(body)
+                    except Exception:
+                        pass
+                    if resp.status < 400 and parsed.get("ok", True) is not False:
+                        return {
+                            "synced": True,
+                            "method": "apps_script_webhook",
+                            "rows_synced": len(bills),
+                            "tab_name": tab,
+                            "sheet_url": settings.google_sheet_url,
+                            "message": f"Synced {len(bills)} bill(s) to Google Sheet ({tab})!",
+                        }
+                    return {
+                        "synced": False,
+                        "error": parsed.get("error", f"Webhook returned HTTP {resp.status}"),
+                        "sheet_url": settings.google_sheet_url,
+                    }
+            except Exception as exc:
+                logger.warning("Google Sheet webhook sync failed: %s", exc)
+                return {
+                    "synced": False,
+                    "error": f"Google Sheet webhook failed: {exc}",
+                    "sheet_url": settings.google_sheet_url,
+                }
+
         if not settings.google_sheet_id:
             return {
                 "synced": False,
@@ -240,21 +296,14 @@ class GoogleSheetsSyncService:
             return {
                 "synced": False,
                 "error": (
-                    "Google Service Account JSON (credentials/google-drive-key.json) is not configured yet. "
-                    "Use 'Copy with Formulas' to paste straight into cell A1 of your Google Sheet now, "
-                    "or add the Service Account JSON and share your Google Sheet with its client_email for 1-click auto-sync."
+                    "Google Sheet Auto-Sync URL is not connected yet. "
+                    "Open Update → Auto-Sync Setup to connect your HTSK Bills sheet in 1 minute."
                 ),
                 "sheet_url": settings.google_sheet_url,
             }
 
         try:
-            bills = (
-                db.query(Bill)
-                .order_by(Bill.entry_timestamp.asc(), Bill.id.asc())
-                .all()
-            )
             service = self._get_sheets_service()
-            tab = settings.google_sheet_tab_name or "Bill Log"
             self._ensure_tab_and_style(service, settings.google_sheet_id, tab)
 
             rows = build_sheet_rows_with_formulas(bills)
